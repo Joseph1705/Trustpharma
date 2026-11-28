@@ -1,0 +1,94 @@
+@import '@fontsource-variable/archivo/standard.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/600.css';
+@import 'tailwindcss';
+
+/*
+  TrustPharma — jetons de design
+  Le fond minéral froid et le vert officine portent le calme ; l'étiquette de lot jaune
+  (le seul élément vif) rappelle les étiquettes réelles collées sur les cartons en entrepôt.
+*/
+@theme {
+  --font-sans: 'Archivo Variable', 'Archivo', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --color-paper: #f1f4f3;
+  --color-surface: #ffffff;
+  --color-sunken: #e8eeec;
+  --color-ink: #17262a;
+  --color-muted: #59696d;
+  --color-faint: #8a989b;
+  --color-line: #d6dfdc;
+  --color-line-strong: #b9c6c2;
+
+  --color-officine: #0f5c4c;
+  --color-officine-deep: #123a33;
+  --color-officine-soft: #e1eee9;
+  --color-officine-hover: #0b4a3d;
+
+  --color-serie: #1a8f70; /* validée (dataviz) : bande de luminance, chroma, contraste */
+  --color-etiquette: #f6d04d;
+  --color-etiquette-ink: #3a2f05;
+
+  --color-alerte: #b42318;
+  --color-alerte-soft: #fbe9e7;
+  --color-vigilance: #9a5b05;
+  --color-vigilance-soft: #fcf1dc;
+  --color-conforme: #1d6f48;
+  --color-conforme-soft: #e2f2e9;
+  --color-info: #285a8f;
+  --color-info-soft: #e5eef8;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  font-feature-settings: 'tnum' 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible { outline: 2px solid var(--color-officine); outline-offset: 2px; border-radius: 4px; }
+
+h1, h2, h3 { letter-spacing: -0.01em; }
+
+@layer components {
+/* Étiquette de lot : encoche à gauche, comme une étiquette découpée */
+.lot-tag {
+  --notch: 6px;
+  clip-path: polygon(var(--notch) 0, 100% 0, 100% 100%, var(--notch) 100%, 0 50%);
+}
+
+.table-tp { width: 100%; border-collapse: separate; border-spacing: 0; }
+.table-tp th {
+  text-align: left; font-weight: 600; font-size: 12px; color: var(--color-muted);
+  padding: 8px 12px; border-bottom: 1px solid var(--color-line); background: var(--color-surface);
+  position: sticky; top: 0; z-index: 1; white-space: nowrap;
+}
+.table-tp td { padding: 9px 12px; border-bottom: 1px solid var(--color-line); vertical-align: middle; }
+.table-tp tbody tr:last-child td { border-bottom: 0; }
+.table-tp tbody tr.cliquable { cursor: pointer; }
+.table-tp tbody tr.cliquable:hover td { background: #f7faf9; }
+.table-tp .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.field {
+  width: 100%; height: 36px; padding: 0 10px; border: 1px solid var(--color-line-strong); border-radius: 6px;
+  background: var(--color-surface); color: var(--color-ink); font: inherit;
+}
+textarea.field { height: auto; padding: 8px 10px; }
+.field:focus { outline: 2px solid var(--color-officine); outline-offset: -1px; border-color: transparent; }
+.field:disabled { background: var(--color-sunken); color: var(--color-muted); }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+@keyframes glisse { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+.toast-in { animation: glisse 180ms ease-out; }
+@keyframes panneau { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.panneau-in { animation: panneau 200ms ease-out; }

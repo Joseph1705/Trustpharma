@@ -1,0 +1,17 @@
+{
+  "name": "trustpharma",
+  "private": true,
+  "version": "0.1.0",
+  "description": "TrustPharma — gestion d'un grossiste pharmaceutique (MVP)",
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix web install",
+    "migrate": "npm --prefix server run migrate",
+    "seed": "npm --prefix server run seed",
+    "dev": "npm --prefix server run dev",
+    "dev:web": "npm --prefix web run dev",
+    "build": "npm --prefix web run build && npm --prefix server run build",
+    "start": "npm --prefix server start",
+    "test": "npm --prefix server test",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix web run typecheck"
+  }
+}
