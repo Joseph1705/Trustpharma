@@ -1,0 +1,24 @@
+flowchart LR
+  ACT_ACHATS["«acteur»<br/><b>Responsable achats</b>"]:::acteur
+  subgraph SYS_ACHATS["Référentiels et achats"]
+    direction TB
+    R1(["Gérer les produits"])
+    R2(["Générer le code<br/>CAT-MOLE-DOSE-FORME"])
+    R3(["Gérer les laboratoires"])
+    R4(["Gérer les fournisseurs"])
+    R5(["Associer produit et fournisseur<br/>(prix de référence)"])
+    R6(["Créer / modifier un bon de commande"])
+    R7(["Valider un bon de commande"])
+    R8(["Annuler un bon de commande"])
+    R9(["Ajouter / changer l'image du produit"])
+  end
+  ACT_ACHATS --- R1
+  ACT_ACHATS --- R3
+  ACT_ACHATS --- R4
+  ACT_ACHATS --- R5
+  ACT_ACHATS --- R6
+  ACT_ACHATS --- R7
+  ACT_ACHATS --- R8
+  R1 -.->|«include»| R2
+  R9 -.->|«extend»| R1
+  classDef acteur fill:#ffffff,stroke:#10223a,stroke-width:1.5px,color:#10223a

@@ -1,0 +1,31 @@
+flowchart LR
+  ACT_VENDEUR["«acteur»<br/><b>Vendeur</b>"]:::acteur
+  subgraph SYS_VENDEUR["Ventes et encaissements"]
+    direction TB
+    V1(["Gérer les clients B2B / B2C"])
+    V2(["Créer / modifier une vente"])
+    V3(["Voir l'aperçu FEFO"])
+    V4(["Valider une vente"])
+    V5(["Contrôler ordonnance / stupéfiants"])
+    V6(["Prélever les lots en FEFO"])
+    V7(["Émettre la facture"])
+    V8(["Annuler une vente"])
+    V9(["Enregistrer un paiement"])
+    V10(["Paiement partiel"])
+    V11(["Confirmer une commande en ligne"])
+    V12(["Vérifier un paiement déclaré<br/>par le client"])
+  end
+  ACT_VENDEUR --- V1
+  ACT_VENDEUR --- V2
+  ACT_VENDEUR --- V4
+  ACT_VENDEUR --- V8
+  ACT_VENDEUR --- V9
+  ACT_VENDEUR --- V11
+  V3 -.->|«extend»| V2
+  V4 -.->|«include»| V5
+  V4 -.->|«include»| V6
+  V4 -.->|«include»| V7
+  V10 -.->|«extend»| V9
+  V11 -.->|«include»| V4
+  V12 -.->|«extend»| V9
+  classDef acteur fill:#ffffff,stroke:#10223a,stroke-width:1.5px,color:#10223a

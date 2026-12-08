@@ -32,6 +32,9 @@ function url() {
   return `http://127.0.0.1:${typeof adr === 'object' && adr ? adr.port : 0}`;
 }
 
+/** Agent sans session du personnel (client de la boutique, visiteur). */
+export const agentAnonyme = () => request.agent(url());
+
 export async function agent(login: string) {
   const a = request.agent(url());
   const r = await a.post('/api/auth/login').send({ login, mot_de_passe: 'motdepasse-test' });

@@ -1,0 +1,51 @@
+@startuml cas-utilisation-achats
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam packageStyle rectangle
+skinparam ArrowColor #4A5D75
+skinparam actor {
+  BorderColor #10223A
+  BackgroundColor #FFFFFF
+  FontStyle bold
+}
+skinparam usecase {
+  BackgroundColor #E8F5FC
+  BorderColor #4FB3E8
+  FontColor #10223A
+}
+skinparam rectangle {
+  BackgroundColor #F7FAFC
+  BorderColor #B9D4E6
+  FontStyle bold
+}
+
+left to right direction
+title Cas d'utilisation : Responsable achats
+
+actor "Responsable achats" as Achats
+
+rectangle "Système TrustPharma" {
+  rectangle "Référentiels et achats" {
+    usecase "Gérer les produits" as R1
+    usecase "Générer le code\nCAT-MOLE-DOSE-FORME" as R2
+    usecase "Gérer les laboratoires" as R3
+    usecase "Gérer les fournisseurs" as R4
+    usecase "Associer produit et fournisseur\n(prix de référence)" as R5
+    usecase "Créer / modifier un bon de commande" as R6
+    usecase "Valider un bon de commande" as R7
+    usecase "Annuler un bon de commande" as R8
+    usecase "Ajouter / changer l'image du produit" as R9
+  }
+}
+
+Achats --> R1
+Achats --> R3
+Achats --> R4
+Achats --> R5
+Achats --> R6
+Achats --> R7
+Achats --> R8
+R1 .> R2 : <<include>>
+R9 .> R1 : <<extend>>
+@enduml

@@ -41,6 +41,24 @@ describe('authentification et rôles', () => {
   });
 });
 
+describe('entrepôts', () => {
+  it('l’administrateur crée, modifie et désactive un entrepôt ; un magasinier ne peut pas', async () => {
+    expect((await magasin.post('/api/entrepots').send({ code_entrepot: 'LUB-01', nom: 'Lubumbashi' })).status).toBe(403);
+    const c = await admin.post('/api/entrepots').send({ code_entrepot: 'lub-01', nom: 'Dépôt Lubumbashi', adresse: 'Av. X' });
+    expect(c.status).toBe(201);
+    expect(c.body.code_entrepot).toBe('LUB-01');
+    expect((await admin.post('/api/entrepots').send({ code_entrepot: 'LUB-01', nom: 'Doublon' })).status).toBe(409);
+    const liste = await magasin.get('/api/entrepots');
+    expect(liste.body.find((e: any) => e.code_entrepot === 'LUB-01').nb_emplacements).toBe(0);
+    expect((await magasin.post('/api/emplacements').send({ id_entrepot: c.body.id_entrepot, code_emplacement: 'B-01' })).status).toBe(201);
+    const m = await admin.put(`/api/entrepots/${c.body.id_entrepot}`).send({ nom: 'Dépôt Lubumbashi 2', adresse: null, actif: false });
+    expect(m.status).toBe(200);
+    expect(m.body.actif).toBe(false);
+    const e = await magasin.post('/api/emplacements').send({ id_entrepot: c.body.id_entrepot, code_emplacement: 'B-02' });
+    expect(e.status).toBe(400);
+  });
+});
+
 describe('scénario de validation end-to-end (section 9)', () => {
   it('1. crée fournisseur et produits avec les codes du référentiel', async () => {
     const f = await admin.post('/api/fournisseurs').send({ raison_sociale: 'Tropical Pharma SARL', delai_livraison_jours: 7 });

@@ -9,12 +9,23 @@ import {
 } from '../components/ui';
 
 type FiltreVente = '' | 'BROUILLON' | 'VALIDÉE' | 'PARTIELLEMENT_PAYÉE' | 'PAYÉE' | 'ANNULÉE';
+type FiltreCanal = '' | 'EN_LIGNE';
+
+const CANAUX: Record<string, string> = { MAGASIN: 'Magasin', TELEPHONE: 'Téléphone', EMAIL: 'E-mail', LIVRAISON: 'Livraison', EN_LIGNE: 'En ligne' };
+const libelleCanal = (c: string) => CANAUX[c] ?? c;
+const MODES_PREVUS: Record<string, string> = { 'À_LA_LIVRAISON': 'À la livraison', MOBILE_MONEY: 'Mobile Money', VIREMENT: 'Virement' };
 
 export function Ventes() {
   const [q, setQ] = useState('');
-  const [statut, setStatut] = useState<FiltreVente>('');
+  const [params, setParams] = useSearchParams();
+  const [statut, setStatut] = useState<FiltreVente>((params.get('statut') as FiltreVente) ?? '');
+  const canal = (params.get('canal') === 'EN_LIGNE' ? 'EN_LIGNE' : '') as FiltreCanal;
+  const setCanal = (c: FiltreCanal) => setParams(c ? { canal: c } : {}, { replace: true });
+  // Arrivée depuis la pastille « Commandes en ligne » alors que la page est déjà ouverte
+  const statutUrl = params.get('statut');
+  useEffect(() => { if (statutUrl != null) setStatut(statutUrl as FiltreVente); }, [statutUrl]);
   const dq = useDebounce(q);
-  const { data, erreur } = useApi<any[]>(`/ventes${qs({ q: dq, statut })}`, [dq, statut]);
+  const { data, erreur } = useApi<any[]>(`/ventes${qs({ q: dq, statut, canal })}`, [dq, statut, canal]);
   const { peut } = useAuth();
   const nav = useNavigate();
   return (
@@ -23,7 +34,8 @@ export function Ventes() {
         actions={peut('VENDEUR') && <Button variante="primaire" onClick={() => nav('/ventes/nouvelle')}>Nouvelle vente</Button>} />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Recherche valeur={q} onChange={setQ} placeholder="Référence, facture ou client" />
-        <Filtres<FiltreVente> valeur={statut} onChange={setStatut} options={[['', 'Toutes'], ['BROUILLON', 'Brouillons'], ['VALIDÉE', 'À encaisser'], ['PARTIELLEMENT_PAYÉE', 'Payées en partie'], ['PAYÉE', 'Payées'], ['ANNULÉE', 'Annulées']]} />
+        <Filtres<FiltreVente> valeur={statut} onChange={setStatut} options={[['', 'Toutes'], ['BROUILLON', canal ? 'À confirmer' : 'Brouillons'], ['VALIDÉE', 'À encaisser'], ['PARTIELLEMENT_PAYÉE', 'Payées en partie'], ['PAYÉE', 'Payées'], ['ANNULÉE', 'Annulées']]} />
+        <Filtres<FiltreCanal> valeur={canal} onChange={setCanal} options={[['', 'Tous les canaux'], ['EN_LIGNE', 'Boutique en ligne']]} />
       </div>
       {erreur && <Erreur message={erreur} />}
       <Panel flush>
@@ -35,7 +47,7 @@ export function Ventes() {
               return (
                 <tr key={v.id_commande} className="cliquable" onClick={() => nav(`/ventes/${v.id_commande}`)}>
                   <td><Code>{v.reference_commande}</Code></td><td className="whitespace-nowrap text-muted">{dateHeure(v.date_commande)}</td>
-                  <td><span className="block max-w-[220px] truncate">{v.client}</span></td><td className="text-[13px] text-muted">{v.canal.charAt(0) + v.canal.slice(1).toLowerCase()}</td>
+                  <td><span className="block max-w-[220px] truncate">{v.client}</span></td><td className="text-[13px] text-muted">{v.canal === 'EN_LIGNE' ? <Pastille ton="info">En ligne</Pastille> : libelleCanal(v.canal)}</td>
                   <td><Code className="text-muted">{v.numero_facture ?? '—'}</Code></td><td><Statut valeur={v.statut} /></td>
                   <td className="num">{montant(v.montant_total)}</td><td className={cx('num', reste && reste > 0 ? 'font-medium text-vigilance' : 'text-muted')}>{reste ? montant(reste) : '—'}</td>
                 </tr>
@@ -90,7 +102,7 @@ export function VenteForm() {
 
   const parId = useMemo(() => new Map((produits ?? []).map((p) => [String(p.id_produit), p])), [produits]);
   const client = clients?.find((c) => String(c.id_client) === idClient);
-  const pro = client?.type_client === 'B2B' && !!client.numero_agrement;
+  const pro = client?.type_client === 'B2B' && !!client.numero_agrement && client.agrement_verifie !== false;
   const besoinOrdo = !pro && lignes.some((l) => parId.get(l.id_produit)?.sur_ordonnance);
   const reserve = !pro && lignes.some((l) => ['STUPEFIANT', 'PSYCHOTROPE'].includes((parId.get(l.id_produit)?.classe_reglementaire ?? '').toUpperCase()));
   const totalLigne = (l: LigneV) => Math.max(0, Number(l.quantite || 0) * (parId.get(l.id_produit)?.prix_vente ?? 0) - Number(l.remise || 0));
@@ -125,7 +137,7 @@ export function VenteForm() {
         <div className="flex min-w-0 flex-col gap-5">
           <Panel>
             <div className="grid gap-4 sm:grid-cols-3">
-              <Champ label="Client" className="sm:col-span-2" aide={client ? (pro ? `Officine agréée ${client.numero_agrement}` : client.type_client === 'B2B' ? 'Professionnel sans numéro d’agrément' : 'Particulier') : 'Laisser vide pour un client comptoir'}>
+              <Champ label="Client" className="sm:col-span-2" aide={client ? (pro ? `Officine agréée ${client.numero_agrement}` : client.type_client === 'B2B' ? (client.numero_agrement ? 'Agrément déclaré, à vérifier sur la fiche client' : 'Professionnel sans numéro d’agrément') : 'Particulier') : 'Laisser vide pour un client comptoir'}>
                 <select className="field" value={idClient} onChange={(e) => setIdClient(e.target.value)}>
                   <option value="">Client comptoir</option>
                   {clients?.filter((c) => c.compte_actif).map((c) => <option key={c.id_client} value={c.id_client}>{c.code_client} · {c.libelle}</option>)}
@@ -133,7 +145,7 @@ export function VenteForm() {
               </Champ>
               <Champ label="Canal">
                 <select className="field" value={canal} onChange={(e) => setCanal(e.target.value)}>
-                  <option value="MAGASIN">Magasin</option><option value="TELEPHONE">Téléphone</option><option value="EMAIL">E-mail</option><option value="LIVRAISON">Livraison</option>
+                  <option value="MAGASIN">Magasin</option><option value="TELEPHONE">Téléphone</option><option value="EMAIL">E-mail</option><option value="LIVRAISON">Livraison</option>{canal === 'EN_LIGNE' && <option value="EN_LIGNE">En ligne</option>}
                 </select>
               </Champ>
             </div>
@@ -233,7 +245,7 @@ export function VenteDetail() {
 
       <div className="mb-5 grid gap-5 lg:grid-cols-3">
         <Panel titre="Vente">
-          <Definition items={[['Date', dateHeure(v.date_commande)], ['Vendeur', v.vendeur_nom || v.vendeur], ['Canal', v.canal.charAt(0) + v.canal.slice(1).toLowerCase()],
+          <Definition items={[['Date', dateHeure(v.date_commande)], ['Vendeur', v.vendeur_nom || v.vendeur], ['Canal', libelleCanal(v.canal)],
             ['Client', v.code_client ? <><Code>{v.code_client}</Code> {v.client}</> : 'Client comptoir'], ['Agrément', v.numero_agrement && <Code>{v.numero_agrement}</Code>],
             ['Ordonnance', v.reference_ordonnance ? `${v.reference_ordonnance} · ${v.prescripteur ?? ''}` : null]]} />
         </Panel>
@@ -259,6 +271,19 @@ export function VenteDetail() {
           )}
         </Panel>
       </div>
+
+      {v.canal === 'EN_LIGNE' && (
+        <Panel titre="Commande passée sur la boutique en ligne" className="mb-5">
+          <div className="grid gap-x-8 gap-y-3 md:grid-cols-2">
+            <Definition items={[['Livrer à', <span className="whitespace-pre-line">{v.adresse_livraison}</span>], ['Téléphone', v.telephone_livraison],
+              ['Note du client', v.note_client]]} />
+            <Definition items={[['Paiement prévu', v.mode_paiement_prevu && MODES_PREVUS[v.mode_paiement_prevu]],
+              ['Réf. déclarée', v.reference_paiement_client ? <><Code>{v.reference_paiement_client}</Code> <span className="text-[12.5px] text-muted">le {dateHeure(v.date_declaration_paiement)}</span></> : null]]} />
+          </div>
+          {v.statut === 'BROUILLON' && <p className="mt-3 text-[13px] text-muted">Vérifiez la commande (et l’ordonnance s’il y a lieu), puis « Valider et facturer » : les lots sont prélevés en FEFO et le client voit sa commande confirmée.</p>}
+          {v.reference_paiement_client && encaissable && <p className="mt-3 text-[13px] text-vigilance">Le client déclare avoir payé : contrôlez la transaction chez l’opérateur avant d’enregistrer le paiement.</p>}
+        </Panel>
+      )}
 
       <Panel titre="Produits et lots prélevés" flush>
         <TableWrap><table className="table-tp">
@@ -293,7 +318,12 @@ function PaiementModal({ ouvert, onClose, vente, onSaved }: { ouvert: boolean; o
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const toast = useToast();
-  useEffect(() => { if (ouvert) { setMontant(String(vente.reste_a_payer)); setMode('ESPÈCES'); setRef(''); setErreur(null); } }, [ouvert, vente.reste_a_payer]);
+  useEffect(() => {
+    if (!ouvert) return;
+    // Commande en ligne : on reprend le mode et la référence déclarés par le client.
+    const declare = vente.reference_paiement_client && ['MOBILE_MONEY', 'VIREMENT'].includes(vente.mode_paiement_prevu);
+    setMontant(String(vente.reste_a_payer)); setMode(declare ? vente.mode_paiement_prevu : 'ESPÈCES'); setRef(declare ? vente.reference_paiement_client : ''); setErreur(null);
+  }, [ouvert, vente.reste_a_payer, vente.mode_paiement_prevu, vente.reference_paiement_client]);
   const enregistrer = async () => {
     setEnvoi(true); setErreur(null);
     try {

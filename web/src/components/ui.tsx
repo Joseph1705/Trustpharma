@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { date } from '../lib/format';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -21,7 +22,7 @@ export function Button({ variante = 'secondaire', petit, className, chargement, 
       {...p}
       disabled={p.disabled || chargement}
       className={cx(
-        'inline-flex items-center justify-center gap-1.5 rounded-md border font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap',
+        'appui inline-flex items-center justify-center gap-1.5 rounded-md border font-medium disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap',
         petit ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3.5',
         VARIANTES[variante], className,
       )}
@@ -210,7 +211,7 @@ export function Filtres<T extends string>({ options, valeur, onChange }: { optio
     <div className="inline-flex flex-wrap rounded-md border border-line-strong bg-surface p-0.5" role="tablist">
       {options.map(([v, l]) => (
         <button key={v} role="tab" aria-selected={valeur === v} onClick={() => onChange(v)}
-          className={cx('h-7 rounded px-2.5 text-[13px] font-medium', valeur === v ? 'bg-officine text-white' : 'text-muted hover:text-ink')}>
+          className={cx('appui h-7 rounded px-2.5 text-[13px] font-medium', valeur === v ? 'bg-officine text-white' : 'text-muted hover:text-ink')}>
           {l}
         </button>
       ))}
@@ -222,20 +223,28 @@ export function Filtres<T extends string>({ options, valeur, onChange }: { optio
 
 export function Modal({ titre, ouvert, onClose, children, large, pied }: { titre: string; ouvert: boolean; onClose: () => void; children: ReactNode; large?: boolean; pied?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Le contenu reste affiché pendant l'animation de sortie, pour que la fenêtre reparte entière.
+  const [rendu, setRendu] = useState(ouvert);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (ouvert && !d.open) d.showModal();
-    if (!ouvert && d.open) d.close();
+    if (ouvert) {
+      setRendu(true);
+      if (!d.open) d.showModal();
+      return;
+    }
+    if (d.open) d.close();
+    const t = setTimeout(() => setRendu(false), 260);
+    return () => clearTimeout(t);
   }, [ouvert]);
   return (
     <dialog ref={ref} onClose={onClose} onCancel={onClose}
-      className={cx('m-auto w-[calc(100%-32px)] rounded-lg border border-line bg-surface p-0 text-ink shadow-[0_24px_64px_-12px_rgba(18,58,51,0.35)] backdrop:bg-officine-deep/40', large ? 'max-w-3xl' : 'max-w-lg')}>
-      {ouvert && (
+      className={cx('fenetre m-auto w-[calc(100%-32px)] rounded-xl border border-line bg-surface p-0 text-ink shadow-[0_24px_64px_-12px_rgba(18,58,51,0.35)]', large ? 'max-w-3xl' : 'max-w-lg')}>
+      {(ouvert || rendu) && (
         <div className="flex max-h-[88vh] flex-col">
           <div className="flex items-center justify-between border-b border-line px-5 py-3">
             <h2 className="text-[16px] font-semibold">{titre}</h2>
-            <button onClick={onClose} className="rounded p-1 text-muted hover:bg-sunken hover:text-ink" aria-label="Fermer">
+            <button onClick={onClose} className="appui rounded-md p-1 text-muted hover:bg-sunken hover:text-ink" aria-label="Fermer">
               <svg viewBox="0 0 20 20" className="size-4" stroke="currentColor" strokeWidth="2" aria-hidden><path d="m5 5 10 10M15 5 5 15" /></svg>
             </button>
           </div>
@@ -278,24 +287,34 @@ export function DemandeMotif({ ouvert, titre, description, action, variante = 'p
 
 // ---------------------------------------------------------------- Notifications
 
-interface Toast { id: number; texte: string; ton: 'ok' | 'erreur' }
-const ToastCtx = createContext<(texte: string, ton?: 'ok' | 'erreur') => void>(() => {});
+type TonToast = 'ok' | 'erreur' | 'nouveau';
+interface Toast { id: number; texte: ReactNode; ton: TonToast; lien?: string; sortie?: boolean }
+/** notifier(texte, ton, lien) : avec un lien, cliquer sur la notification y mène. */
+const ToastCtx = createContext<(texte: ReactNode, ton?: TonToast, lien?: string) => void>(() => {});
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const notifier = (texte: string, ton: 'ok' | 'erreur' = 'ok') => {
+  const naviguer = useNavigate();
+  // Sortie en deux temps : on joue l'animation de départ, puis on retire la notification.
+  const fermer = (id: number) => {
+    setToasts((t) => t.map((x) => (x.id === id ? { ...x, sortie: true } : x)));
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 250);
+  };
+  const notifier = (texte: ReactNode, ton: TonToast = 'ok', lien?: string) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, texte, ton }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), ton === 'erreur' ? 7000 : 3500);
+    setToasts((t) => [...t, { id, texte, ton, lien }]);
+    setTimeout(() => fermer(id), ton === 'nouveau' ? 12000 : ton === 'erreur' ? 7000 : 3500);
   };
   return (
     <ToastCtx.Provider value={notifier}>
       {children}
       <div className="fixed bottom-4 right-4 z-50 flex max-w-sm flex-col gap-2" role="status" aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={cx('toast-in rounded-md px-4 py-2.5 text-[13.5px] font-medium shadow-lg', t.ton === 'ok' ? 'bg-officine-deep text-white' : 'bg-alerte text-white')}>
+          <button key={t.id} type="button" onClick={() => { fermer(t.id); if (t.lien) naviguer(t.lien); }} title={t.lien ? 'Ouvrir' : 'Fermer'} data-sortie={t.sortie || undefined}
+            className={cx('toast toast-in appui rounded-lg px-4 py-2.5 text-left text-[13.5px] font-medium shadow-[0_12px_32px_-12px_rgba(0,0,0,.45)]',
+              t.ton === 'ok' ? 'bg-officine-deep text-white' : t.ton === 'nouveau' ? 'bg-etiquette text-etiquette-ink' : 'bg-alerte text-white')}>
             {t.texte}
-          </div>
+          </button>
         ))}
       </div>
     </ToastCtx.Provider>

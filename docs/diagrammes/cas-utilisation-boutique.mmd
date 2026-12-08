@@ -1,0 +1,37 @@
+flowchart LR
+  ACT_VIS["«acteur»<br/><b>Visiteur</b>"]:::acteur
+  ACT_CLI["«acteur»<br/><b>Client (boutique)</b><br/><i>particulier ou professionnel</i>"]:::acteur
+  ACT_VEN["«acteur secondaire»<br/><b>Vendeur</b>"]:::acteur
+  subgraph SYS_BOUTIQUE["Boutique en ligne"]
+    direction TB
+    B1(["Consulter le catalogue"])
+    B2(["Rechercher un produit"])
+    B3(["Gérer le panier"])
+    B4(["Créer un compte"])
+    B5(["Se connecter"])
+    B6(["Passer une commande"])
+    B7(["Vérifier stock et prix"])
+    B8(["Saisir l'ordonnance"])
+    B9(["Suivre ses commandes"])
+    B10(["Télécharger la facture"])
+    B11(["Annuler une commande<br/>non confirmée"])
+    B12(["Déclarer un paiement<br/>Mobile Money / virement"])
+    B13(["Gérer ses informations"])
+  end
+  ACT_CLI -.->|hérite de| ACT_VIS
+  ACT_VIS --- B1
+  ACT_VIS --- B2
+  ACT_VIS --- B3
+  ACT_VIS --- B4
+  ACT_CLI --- B5
+  ACT_CLI --- B6
+  ACT_CLI --- B9
+  ACT_CLI --- B11
+  ACT_CLI --- B12
+  ACT_CLI --- B13
+  B6 -.->|«include»| B7
+  B8 -.->|«extend»| B6
+  B10 -.->|«extend»| B9
+  B6 --- ACT_VEN
+  B12 --- ACT_VEN
+  classDef acteur fill:#ffffff,stroke:#10223a,stroke-width:1.5px,color:#10223a

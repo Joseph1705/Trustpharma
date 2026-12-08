@@ -1,0 +1,18 @@
+flowchart LR
+  ACT_RESPONSABLE["«acteur»<br/><b>Responsable</b>"]:::acteur
+  subgraph SYS_RESPONSABLE["Pilotage et contrôle"]
+    direction TB
+    P1(["Valider / annuler un bon de commande"])
+    P2(["Rappeler ou bloquer un lot"])
+    P3(["Identifier les clients destinataires"])
+    P4(["Annuler une vente"])
+    P5(["Consulter le journal d'audit"])
+    P6(["Suivre le tableau de bord"])
+  end
+  ACT_RESPONSABLE --- P1
+  ACT_RESPONSABLE --- P2
+  ACT_RESPONSABLE --- P4
+  ACT_RESPONSABLE --- P5
+  ACT_RESPONSABLE --- P6
+  P3 -.->|«extend»| P2
+  classDef acteur fill:#ffffff,stroke:#10223a,stroke-width:1.5px,color:#10223a

@@ -1,0 +1,70 @@
+@startuml cas-utilisation-boutique
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam packageStyle rectangle
+skinparam ArrowColor #4A5D75
+skinparam actor {
+  BorderColor #10223A
+  BackgroundColor #FFFFFF
+  FontStyle bold
+}
+skinparam usecase {
+  BackgroundColor #E8F5FC
+  BorderColor #4FB3E8
+  FontColor #10223A
+}
+skinparam rectangle {
+  BackgroundColor #F7FAFC
+  BorderColor #B9D4E6
+  FontStyle bold
+}
+
+left to right direction
+title Cas d'utilisation : boutique en ligne
+
+actor "Visiteur" as Visiteur
+actor "Client (boutique)\nparticulier ou professionnel" as Client
+actor "Vendeur" as VendeurSec <<secondaire>>
+
+Client -up-|> Visiteur
+
+rectangle "Système TrustPharma" {
+  rectangle "Boutique en ligne" {
+    usecase "Consulter le catalogue" as B1
+    usecase "Rechercher un produit" as B2
+    usecase "Gérer le panier" as B3
+    usecase "Créer un compte" as B4
+    usecase "Se connecter" as B5
+    usecase "Passer une commande" as B6
+    usecase "Vérifier stock et prix" as B7
+    usecase "Saisir l'ordonnance" as B8
+    usecase "Suivre ses commandes" as B9
+    usecase "Télécharger la facture" as B10
+    usecase "Annuler une commande\nnon confirmée" as B11
+    usecase "Déclarer un paiement\nMobile Money / virement" as B12
+    usecase "Gérer ses informations" as B13
+  }
+}
+
+Visiteur --> B1
+Visiteur --> B2
+Visiteur --> B3
+Visiteur --> B4
+Client --> B5
+Client --> B6
+Client --> B9
+Client --> B11
+Client --> B12
+Client --> B13
+B6 .> B7 : <<include>>
+B8 .> B6 : <<extend>>
+B10 .> B9 : <<extend>>
+B6 <-- VendeurSec : confirme
+B12 <-- VendeurSec : vérifie
+
+note right of B6
+  Devient une vente EN_LIGNE en brouillon
+  dans le logiciel de gestion.
+end note
+@enduml

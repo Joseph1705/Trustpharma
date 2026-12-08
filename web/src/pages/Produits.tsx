@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, qs } from '../lib/api';
 import { useApi, useDebounce } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
 import { date, montant, nombre } from '../lib/format';
+import { preparerImage, urlImageProduit } from '../lib/image';
 import {
   Button, Champ, Chargement, Code, Definition, Erreur, LotTag, Modal, PageHeader, Panel, Pastille, Recherche, Statut, TableWrap, Vide, useToast, cx,
 } from '../components/ui';
@@ -61,6 +62,7 @@ export function Produits() {
                     <td><Code>{p.code_produit}</Code></td>
                     <td>
                       <div className="flex items-center gap-2">
+                        <Vignette produit={p} taille="size-8" />
                         <span className="max-w-[320px] truncate">{p.designation}</span>
                         {p.sur_ordonnance && <Pastille ton="info">Ordonnance</Pastille>}
                         {p.classe_reglementaire && <Pastille ton="alerte">{p.classe_reglementaire.toLowerCase()}</Pastille>}
@@ -84,6 +86,53 @@ export function Produits() {
   );
 }
 
+/** Image du produit, ou pictogramme neutre s'il n'en a pas. */
+export function Vignette({ produit, taille = 'size-10' }: { produit: { id_produit: number; image_maj?: string | null; designation?: string }; taille?: string }) {
+  const url = urlImageProduit(produit);
+  return (
+    <span className={cx('inline-grid shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-paper', taille)}>
+      {url ? <img src={url} alt="" loading="lazy" className="size-full object-contain" /> : (
+        <svg viewBox="0 0 20 20" className="size-1/2 text-faint" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden><path d="M7 3h6v3l2 2v9H5V8l2-2zM8 11h4M10 9v4" /></svg>
+      )}
+    </span>
+  );
+}
+
+type ImageChoisie = { blob: Blob; url: string } | null;
+
+function ChampImage({ actuelle, choisie, retiree, onChoisir, onRetirer }: {
+  actuelle: string | null; choisie: ImageChoisie; retiree: boolean; onChoisir: (i: ImageChoisie) => void; onRetirer: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [prep, setPrep] = useState(false);
+  const apercu = choisie?.url ?? (retiree ? null : actuelle);
+  const choisir = async (f: File | undefined) => {
+    if (!f) return;
+    setErreur(null); setPrep(true);
+    try { const blob = await preparerImage(f); onChoisir({ blob, url: URL.createObjectURL(blob) }); }
+    catch (e: any) { setErreur(e.message); } finally { setPrep(false); if (input.current) input.current.value = ''; }
+  };
+  return (
+    <div className="flex items-center gap-4 sm:col-span-2"
+      onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); choisir(e.dataTransfer.files[0]); }}>
+      <div className="grid size-28 shrink-0 place-items-center overflow-hidden rounded-lg border border-dashed border-line-strong bg-paper">
+        {apercu ? <img src={apercu} alt="Aperçu de l’image du produit" className="size-full object-contain" /> : <span className="px-2 text-center text-[12px] text-muted">Aucune image</span>}
+      </div>
+      <div className="flex flex-col gap-2">
+        <div className="text-[13px] font-medium">Image du produit</div>
+        <div className="flex flex-wrap gap-2">
+          <Button petit chargement={prep} onClick={() => input.current?.click()}>{apercu ? 'Changer l’image' : 'Choisir une image'}</Button>
+          {apercu && <Button petit variante="discret" onClick={onRetirer}>Retirer</Button>}
+        </div>
+        <div className="text-[12px] text-muted">JPEG, PNG ou WebP, ou glissez-la ici. Réduite automatiquement ; affichée sur la boutique en ligne.</div>
+        {erreur && <div className="text-[12.5px] text-alerte">{erreur}</div>}
+        <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => choisir(e.target.files?.[0])} />
+      </div>
+    </div>
+  );
+}
+
 const vide = {
   designation: '', dci: '', segment_mole: '', dosage_mg: '', id_categorie: '', id_forme: '', id_laboratoire: '', code_gtin: '', numero_amm: '',
   classe_reglementaire: '', sur_ordonnance: false, temperature_min: '', temperature_max: '', seuil_min: '0', seuil_reappro: '', stock_securite: '', prix_vente: '',
@@ -93,6 +142,8 @@ function ProduitForm({ ouvert, onClose, onSaved, produit }: { ouvert: boolean; o
   const [f, setF] = useState<any>(vide);
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  const [image, setImage] = useState<ImageChoisie>(null);
+  const [imageRetiree, setImageRetiree] = useState(false);
   const { data: categories } = useApi<any[]>('/categories');
   const { data: formes } = useApi<any[]>('/formes');
   const { data: labos } = useApi<any[]>('/laboratoires');
@@ -101,6 +152,8 @@ function ProduitForm({ ouvert, onClose, onSaved, produit }: { ouvert: boolean; o
   useEffect(() => {
     if (!ouvert) return;
     setErreur(null);
+    setImage(null);
+    setImageRetiree(false);
     setF(produit ? Object.fromEntries(Object.keys(vide).map((k) => [k, produit[k] ?? (typeof (vide as any)[k] === 'boolean' ? false : '')])) : vide);
   }, [ouvert, produit]);
 
@@ -127,7 +180,14 @@ function ProduitForm({ ouvert, onClose, onSaved, produit }: { ouvert: boolean; o
       const p = produit
         ? await api.put(`/produits/${produit.id_produit}`, body)
         : await api.post('/produits', { ...body, segment_mole: f.segment_mole || null });
+      // L'image part après le produit : il faut son identifiant.
+      let alerteImage: string | null = null;
+      try {
+        if (image) Object.assign(p, await api.putFichier(`/produits/${p.id_produit}/image`, image.blob));
+        else if (imageRetiree && produit?.image_maj) await api.del(`/produits/${p.id_produit}/image`);
+      } catch (e: any) { alerteImage = e.message; }
       toast(produit ? 'Produit enregistré' : `Produit créé : ${p.code_produit}`);
+      if (alerteImage) toast(`Image non enregistrée : ${alerteImage}`, 'erreur');
       onSaved(p);
       onClose();
     } catch (e: any) { setErreur(e.message); } finally { setEnvoi(false); }
@@ -137,6 +197,8 @@ function ProduitForm({ ouvert, onClose, onSaved, produit }: { ouvert: boolean; o
     <Modal titre={produit ? `Modifier ${produit.code_produit}` : 'Nouveau produit'} ouvert={ouvert} onClose={onClose} large
       pied={<><Button onClick={onClose}>Annuler</Button><Button variante="primaire" chargement={envoi} onClick={enregistrer}>{produit ? 'Enregistrer' : 'Créer le produit'}</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
+        <ChampImage actuelle={produit ? urlImageProduit(produit) : null} choisie={image} retiree={imageRetiree}
+          onChoisir={(i) => { setImage(i); setImageRetiree(false); }} onRetirer={() => { setImage(null); setImageRetiree(true); }} />
         <Champ label="Désignation" className="sm:col-span-2"><input className="field" value={f.designation} onChange={set('designation')} /></Champ>
         <Champ label="DCI (molécule)"><input className="field" value={f.dci} onChange={set('dci')} /></Champ>
         <Champ label="Dosage (mg)" aide="Laisser vide si non précisé : segment 0000"><input className="field" type="number" min={0} max={9999} value={f.dosage_mg} onChange={set('dosage_mg')} /></Champ>
@@ -228,6 +290,7 @@ export function ProduitDetail() {
           ]} /></div>
         </Panel>
         <Panel titre="Fiche">
+          {p.image_maj && <img src={urlImageProduit(p)!} alt={p.designation} className="mb-3 h-36 w-full rounded-md border border-line bg-paper object-contain" />}
           <Definition items={[
             ['Catégorie', `${p.code_categorie} · ${p.categorie}`], ['Forme', `${p.code_forme} · ${p.forme}`], ['DCI', p.dci], ['Dosage', p.dosage_mg ? `${p.dosage_mg} mg` : 'Non précisé'],
             ['Laboratoire', p.laboratoire], ['GTIN', p.code_gtin && <Code>{p.code_gtin}</Code>], ['N° AMM', p.numero_amm],

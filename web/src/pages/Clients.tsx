@@ -33,7 +33,7 @@ export function Clients() {
               <tr key={c.id_client} className={cx('cliquable', !c.compte_actif && 'opacity-55')} onClick={() => nav(`/clients/${c.id_client}`)}>
                 <td><Code>{c.code_client}</Code></td><td>{c.libelle} {!c.compte_actif && <Pastille>Désactivé</Pastille>}</td>
                 <td><Pastille ton={c.type_client === 'B2B' ? 'officine' : 'neutre'}>{c.type_client === 'B2B' ? 'Officine' : 'Particulier'}</Pastille></td>
-                <td><Code className="text-muted">{c.numero_agrement ?? '—'}</Code></td><td className="text-muted">{c.telephone ?? '—'}</td>
+                <td><span className="inline-flex items-center gap-2"><Code className="text-muted">{c.numero_agrement ?? '—'}</Code>{c.numero_agrement && !c.agrement_verifie && <Pastille ton="vigilance">À vérifier</Pastille>}</span></td><td className="text-muted">{c.telephone ?? '—'}</td>
                 <td className="num">{c.nb_ventes}</td><td className="num">{montant(c.total_achats)}</td>
               </tr>))}
             </tbody></table></TableWrap>
@@ -45,7 +45,7 @@ export function Clients() {
 }
 
 export function ClientForm({ ouvert, onClose, onSaved, client }: { ouvert: boolean; onClose: () => void; onSaved: (c: any) => void; client?: any }) {
-  const vide = { type_client: 'B2B', nom: '', prenom: '', raison_sociale: '', email: '', telephone: '', adresse: '', numero_agrement: '', compte_actif: true };
+  const vide = { type_client: 'B2B', nom: '', prenom: '', raison_sociale: '', email: '', telephone: '', adresse: '', numero_agrement: '', compte_actif: true, agrement_verifie: true };
   const [f, setF] = useState<any>(vide);
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -56,7 +56,7 @@ export function ClientForm({ ouvert, onClose, onSaved, client }: { ouvert: boole
     setEnvoi(true); setErreur(null);
     const body: any = { nom: f.nom || null, prenom: f.prenom || null, raison_sociale: f.raison_sociale || null, email: f.email || null, telephone: f.telephone || null, adresse: f.adresse || null, numero_agrement: f.numero_agrement || null };
     try {
-      const r = client ? await api.put(`/clients/${client.id_client}`, { ...body, compte_actif: f.compte_actif }) : await api.post('/clients', { ...body, type_client: f.type_client });
+      const r = client ? await api.put(`/clients/${client.id_client}`, { ...body, compte_actif: f.compte_actif, ...(body.numero_agrement ? { agrement_verifie: !!f.agrement_verifie } : {}) }) : await api.post('/clients', { ...body, type_client: f.type_client });
       toast(client ? 'Client enregistré' : `Client créé : ${r.code_client}`); onSaved(r); onClose();
     } catch (e: any) { setErreur(e.message); } finally { setEnvoi(false); }
   };
@@ -68,8 +68,14 @@ export function ClientForm({ ouvert, onClose, onSaved, client }: { ouvert: boole
         {!client && <div className="sm:col-span-2"><Filtres valeur={f.type_client} onChange={(v) => setF({ ...f, type_client: v })} options={[['B2B', 'Officine / professionnel'], ['B2C', 'Particulier']]} /></div>}
         {b2b ? <>
           <Champ label="Raison sociale" className="sm:col-span-2"><input className="field" value={f.raison_sociale} onChange={set('raison_sociale')} /></Champ>
-          <Champ label="N° d’agrément" aide="Requis pour vendre des produits sur ordonnance sans ordonnance individuelle"><input className="field font-mono" value={f.numero_agrement} onChange={set('numero_agrement')} /></Champ>
+          <Champ label="N° d’agrément" aide="Ouvre les stupéfiants, psychotropes et la vente sans ordonnance individuelle"><input className="field font-mono" value={f.numero_agrement} onChange={(e) => setF({ ...f, numero_agrement: e.target.value, agrement_verifie: true })} /></Champ>
           <Champ label="Nom du contact"><input className="field" value={f.nom} onChange={set('nom')} /></Champ>
+          {client && f.numero_agrement && (
+            <label className={cx('sm:col-span-2 flex items-start gap-2.5 rounded-md px-3 py-2.5', f.agrement_verifie ? 'bg-conforme-soft text-conforme' : 'bg-vigilance-soft text-vigilance')}>
+              <input type="checkbox" className="mt-0.5 size-4 accent-[#1d6f48]" checked={!!f.agrement_verifie} onChange={(e) => setF({ ...f, agrement_verifie: e.target.checked })} />
+              <span><b className="font-semibold">Agrément vérifié</b> — j’ai contrôlé le justificatif. {!client.agrement_verifie && client.numero_agrement && 'Numéro déclaré par le client sur la boutique : tant que cette case n’est pas cochée, il ne peut commander ni stupéfiants ni psychotropes.'}</span>
+            </label>
+          )}
         </> : <>
           <Champ label="Nom"><input className="field" value={f.nom} onChange={set('nom')} /></Champ>
           <Champ label="Prénom"><input className="field" value={f.prenom} onChange={set('prenom')} /></Champ>
@@ -100,9 +106,9 @@ export function ClientDetail() {
           <Button onClick={() => setEdition(true)}>Modifier</Button>
           {c.compte_actif && <Button variante="primaire" onClick={() => nav(`/ventes/nouvelle?client=${c.id_client}`)}>Nouvelle vente</Button>}
         </>} />
-      <div className="grid gap-5 lg:grid-cols-[1fr_2fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <Panel titre="Coordonnées">
-          <Definition items={[['Agrément', c.numero_agrement && <Code>{c.numero_agrement}</Code>], ['Contact', [c.prenom, c.nom].filter(Boolean).join(' ')], ['Téléphone', c.telephone], ['E-mail', c.email], ['Adresse', c.adresse], ['Client depuis', date(c.date_inscription)]]} />
+          <Definition items={[['Agrément', c.numero_agrement && <span className="inline-flex flex-wrap items-center gap-2"><Code>{c.numero_agrement}</Code>{c.agrement_verifie ? <Pastille ton="conforme">Vérifié</Pastille> : <Pastille ton="vigilance">À vérifier</Pastille>}</span>], ['Contact', [c.prenom, c.nom].filter(Boolean).join(' ')], ['Téléphone', c.telephone], ['E-mail', c.email], ['Adresse', c.adresse], ['Client depuis', date(c.date_inscription)]]} />
         </Panel>
         <Panel titre="Historique des ventes" flush>
           {c.ventes.length === 0 ? <Vide>Aucune vente pour ce client.</Vide> : (

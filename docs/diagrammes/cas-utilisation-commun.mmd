@@ -1,0 +1,20 @@
+flowchart LR
+  ACT_COMMUN["«acteur»<br/><b>Utilisateur connecté</b>"]:::acteur
+  subgraph SYS_COMMUN["Commun"]
+    direction TB
+    C1(["S'authentifier"])
+    C2(["Consulter le tableau de bord"])
+    C3(["Rechercher par code (scan)"])
+    C4(["Consulter stock, lots et mouvements"])
+    C5(["Consulter la traçabilité d'un lot"])
+    C6(["Imprimer une facture PDF"])
+    C7(["Imprimer l'étiquette d'un lot"])
+  end
+  ACT_COMMUN --- C1
+  ACT_COMMUN --- C2
+  ACT_COMMUN --- C3
+  ACT_COMMUN --- C4
+  ACT_COMMUN --- C5
+  ACT_COMMUN --- C6
+  ACT_COMMUN --- C7
+  classDef acteur fill:#ffffff,stroke:#10223a,stroke-width:1.5px,color:#10223a

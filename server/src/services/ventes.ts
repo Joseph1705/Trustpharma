@@ -9,7 +9,7 @@ import { enregistrerMouvement } from './stock.js';
 export interface LigneVenteInput { id_produit: number; quantite: number; remise?: number }
 export interface VenteInput {
   id_client?: number | null;
-  canal?: 'MAGASIN' | 'TELEPHONE' | 'EMAIL' | 'LIVRAISON';
+  canal?: 'MAGASIN' | 'TELEPHONE' | 'EMAIL' | 'LIVRAISON' | 'EN_LIGNE';
   reference_ordonnance?: string | null;
   prescripteur?: string | null;
   lignes: LigneVenteInput[];
@@ -87,11 +87,12 @@ export async function modifierVente(db: Db, idCommande: number, input: VenteInpu
 /** Règle 14 : contrôles réglementaires avant validation. */
 export function controlesReglementaires(
   commande: { reference_ordonnance: string | null; prescripteur: string | null },
-  client: { type_client: string; numero_agrement: string | null } | null,
+  client: { type_client: string; numero_agrement: string | null; agrement_verifie?: boolean } | null,
   produits: { designation: string; sur_ordonnance: boolean; classe_reglementaire: string | null }[],
 ): string[] {
   const erreurs: string[] = [];
-  const pro = client?.type_client === 'B2B' && !!client.numero_agrement;
+  // Un agrément déclaré par le client sur la boutique ne compte qu'une fois vérifié par l'équipe.
+  const pro = client?.type_client === 'B2B' && !!client.numero_agrement && client.agrement_verifie !== false;
   for (const p of produits) {
     const classe = (p.classe_reglementaire ?? '').toUpperCase();
     if (CLASSES_RESERVEES_PRO.includes(classe)) {

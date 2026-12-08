@@ -1,0 +1,22 @@
+flowchart LR
+  ACT_ADMINISTRATEUR["«acteur»<br/><b>Administrateur</b><br/><i>+ tous les autres cas</i>"]:::acteur
+  subgraph SYS_ADMINISTRATEUR["Administration"]
+    direction TB
+    A1(["Gérer les utilisateurs"])
+    A2(["Attribuer les rôles"])
+    A3(["Gérer les paramètres<br/>(devise, TVA, alerte péremption)"])
+    A4(["Gérer les catégories"])
+    A5(["Gérer les formes galéniques"])
+    A6(["Gérer les entrepôts"])
+    A7(["Désactiver un entrepôt"])
+    A8(["Vérifier qu'il est vide"])
+  end
+  ACT_ADMINISTRATEUR --- A2
+  ACT_ADMINISTRATEUR --- A3
+  ACT_ADMINISTRATEUR --- A4
+  ACT_ADMINISTRATEUR --- A5
+  ACT_ADMINISTRATEUR --- A6
+  A2 -.->|«include»| A1
+  A7 -.->|«extend»| A6
+  A7 -.->|«include»| A8
+  classDef acteur fill:#ffffff,stroke:#10223a,stroke-width:1.5px,color:#10223a

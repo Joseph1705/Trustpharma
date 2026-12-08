@@ -183,7 +183,7 @@ operationsRouter.get('/mouvements', async (req, res) => {
 
 const venteSchema = z.object({
   id_client: z.coerce.number().int().positive().optional().nullable(),
-  canal: z.enum(['MAGASIN', 'TELEPHONE', 'EMAIL', 'LIVRAISON']).optional(),
+  canal: z.enum(['MAGASIN', 'TELEPHONE', 'EMAIL', 'LIVRAISON', 'EN_LIGNE']).optional(),
   reference_ordonnance: texteOpt(100),
   prescripteur: texteOpt(150),
   lignes: z.array(z.object({ id_produit: z.coerce.number().int().positive(), quantite: qte, remise: montant.optional() })).min(1, 'Ajoutez au moins un produit'),
@@ -198,7 +198,20 @@ operationsRouter.get('/ventes', async (req, res) => {
     LEFT JOIN facture f ON f.id_commande = c.id_commande
     WHERE ($1::text IS NULL OR c.reference_commande ILIKE $1 OR cl.raison_sociale ILIKE $1 OR cl.nom ILIKE $1 OR cl.code_client ILIKE $1 OR f.numero_facture ILIKE $1)
       AND ($2::text IS NULL OR c.statut = $2)
-    ORDER BY c.date_commande DESC, c.id_commande DESC LIMIT 300`, [recherche(req.query.q), statutQ(req.query.statut)]));
+      AND ($3::text IS NULL OR c.canal = $3)
+    ORDER BY c.date_commande DESC, c.id_commande DESC LIMIT 300`, [recherche(req.query.q), statutQ(req.query.statut), statutQ(req.query.canal)]));
+});
+/** Pastille du back office : commandes passées sur la boutique en ligne et pas encore confirmées. */
+operationsRouter.get('/notifications', async (_req, res) => {
+  const r = await one<{ a_confirmer: number; derniere: any }>(getPool(), `
+    SELECT COUNT(*)::int AS a_confirmer,
+           (SELECT json_build_object('id_commande', c2.id_commande, 'reference_commande', c2.reference_commande, 'date_commande', c2.date_commande,
+                     'client', COALESCE(cl.raison_sociale, NULLIF(concat_ws(' ', cl.prenom, cl.nom), ''), 'Client'))
+              FROM commande c2 LEFT JOIN client cl USING (id_client)
+             WHERE c2.canal = 'EN_LIGNE' AND c2.statut = 'BROUILLON'
+             ORDER BY c2.id_commande DESC LIMIT 1) AS derniere
+    FROM commande c WHERE c.canal = 'EN_LIGNE' AND c.statut = 'BROUILLON'`);
+  res.json({ commandes_en_ligne: r });
 });
 operationsRouter.get('/ventes/fefo', async (req, res) => {
   const d = parse(z.object({ produit: z.coerce.number().int().positive(), quantite: qte }), req.query);

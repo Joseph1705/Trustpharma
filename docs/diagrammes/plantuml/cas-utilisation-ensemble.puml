@@ -1,0 +1,64 @@
+@startuml cas-utilisation-ensemble
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam packageStyle rectangle
+skinparam ArrowColor #4A5D75
+skinparam actor {
+  BorderColor #10223A
+  BackgroundColor #FFFFFF
+  FontStyle bold
+}
+skinparam usecase {
+  BackgroundColor #E8F5FC
+  BorderColor #4FB3E8
+  FontColor #10223A
+}
+skinparam rectangle {
+  BackgroundColor #F7FAFC
+  BorderColor #B9D4E6
+  FontStyle bold
+}
+
+left to right direction
+title Cas d'utilisation : vue d'ensemble
+
+actor "Utilisateur connecté" as Utilisateur
+actor "Administrateur" as Admin
+actor "Responsable achats" as Achats
+actor "Magasinier" as Magasinier
+actor "Vendeur" as Vendeur
+actor "Responsable" as Responsable
+
+rectangle "Système TrustPharma" {
+  usecase "Boutique en ligne" as PK_boutique
+  usecase "Commun" as PK_commun
+  usecase "Administration" as PK_administrateur
+  usecase "Référentiels et achats" as PK_achats
+  usecase "Stock" as PK_magasinier
+  usecase "Ventes et encaissements" as PK_vendeur
+  usecase "Pilotage et contrôle" as PK_responsable
+}
+
+Utilisateur --> PK_commun
+Admin --> PK_administrateur
+Admin -up-|> Utilisateur
+Achats --> PK_achats
+Achats -up-|> Utilisateur
+Magasinier --> PK_magasinier
+Magasinier -up-|> Utilisateur
+Vendeur --> PK_vendeur
+Vendeur -up-|> Utilisateur
+Responsable --> PK_responsable
+Responsable -up-|> Utilisateur
+Admin -up-|> Achats
+Admin -up-|> Magasinier
+Admin -up-|> Vendeur
+Admin -up-|> Responsable
+actor "Visiteur" as Visiteur
+actor "Client (boutique)" as Client
+Client -up-|> Visiteur
+Visiteur --> PK_boutique
+Client --> PK_boutique
+PK_boutique ..> PK_vendeur : <<commande = vente EN_LIGNE>>
+@enduml

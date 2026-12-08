@@ -91,9 +91,10 @@ export function Parametres() {
   const { data: formes, recharger: rf } = useApi<any[]>('/formes');
   const { data: labos, recharger: rl } = useApi<any[]>('/laboratoires');
   const { data: emplacements, recharger: re } = useApi<any[]>('/emplacements');
-  const { data: entrepots } = useApi<any[]>('/entrepots');
+  const { data: entrepots, recharger: rent } = useApi<any[]>('/entrepots');
+  const entrepotsActifs = entrepots?.filter((e) => e.actif) ?? [];
   const { data: journal } = useApi<any[]>(peut('RESPONSABLE') ? '/journal' : null);
-  const [ajout, setAjout] = useState<null | 'categorie' | 'forme' | 'labo' | 'emplacement'>(null);
+  const [ajout, setAjout] = useState<null | 'categorie' | 'forme' | 'labo' | 'emplacement' | 'entrepot'>(null);
   const [champs, setChamps] = useState<any>({});
   const [erreur, setErreur] = useState<string | null>(null);
   useEffect(() => setP(parametres), [parametres]);
@@ -109,17 +110,23 @@ export function Parametres() {
       if (ajout === 'categorie') { await api.post('/categories', champs); rc(); }
       if (ajout === 'forme') { await api.post('/formes', champs); rf(); }
       if (ajout === 'labo') { await api.post('/laboratoires', champs); rl(); }
-      if (ajout === 'emplacement') { await api.post('/emplacements', { ...champs, id_entrepot: Number(champs.id_entrepot ?? entrepots?.[0]?.id_entrepot), temperature_controlee: !!champs.temperature_controlee }); re(); }
-      toast('Ajouté au référentiel'); setAjout(null);
+      if (ajout === 'emplacement') { await api.post('/emplacements', { ...champs, id_entrepot: Number(champs.id_entrepot ?? entrepotsActifs[0]?.id_entrepot), temperature_controlee: !!champs.temperature_controlee }); re(); }
+      if (ajout === 'entrepot') {
+        const body = { nom: champs.nom ?? '', adresse: champs.adresse || null };
+        if (champs.id_entrepot) await api.put(`/entrepots/${champs.id_entrepot}`, { ...body, actif: champs.actif });
+        else await api.post('/entrepots', { ...body, code_entrepot: champs.code_entrepot ?? '' });
+        rent(); re();
+      }
+      toast(ajout === 'entrepot' && champs.id_entrepot ? 'Entrepôt enregistré' : 'Ajouté au référentiel'); setAjout(null);
     } catch (e: any) { setErreur(e.message); }
   };
-  const ouvrir = (a: typeof ajout) => { setChamps({}); setErreur(null); setAjout(a); };
+  const ouvrir = (a: typeof ajout, initial: any = {}) => { setChamps(initial); setErreur(null); setAjout(a); };
   const c = (k: string) => (e: any) => setChamps({ ...champs, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
 
   return (
     <>
-      <PageHeader titre="Référentiels et paramètres" sousTitre="Codes de catégorie et de forme utilisés dans les codes produits, emplacements de l’entrepôt et réglages généraux." />
-      <div className="mb-5 grid gap-5 lg:grid-cols-[1fr_1fr]">
+      <PageHeader titre="Référentiels et paramètres" sousTitre="Codes de catégorie et de forme utilisés dans les codes produits, entrepôts, emplacements et réglages généraux." />
+      <div className="mb-5 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-2">
         <Panel titre="Paramètres généraux" actions={admin && <Button petit variante="primaire" chargement={envoi} onClick={enregistrer}>Enregistrer</Button>}>
           <div className="grid gap-4 sm:grid-cols-3">
             <Champ label="Devise" aide="Code ISO, ex. CDF ou USD"><input className="field font-mono uppercase" maxLength={3} disabled={!admin} value={p.devise ?? ''} onChange={(e) => setP({ ...p, devise: e.target.value.toUpperCase() })} /></Champ>
@@ -128,7 +135,23 @@ export function Parametres() {
           </div>
           <p className="mt-3 text-[12.5px] text-muted">Devise et taux de TVA restent à confirmer avec votre conseil fiscal (section 11 du document de conception). Les factures portent la mention « Document non fiscal ».</p>
         </Panel>
-        <Panel titre="Emplacements" flush actions={peut('MAGASINIER') && <Button petit onClick={() => ouvrir('emplacement')}>Ajouter</Button>}>
+        <Panel titre="Entrepôts" flush actions={admin && <Button petit onClick={() => ouvrir('entrepot')}>Ajouter</Button>}>
+          {!entrepots ? <Chargement /> : entrepots.length === 0 ? <Vide>Aucun entrepôt : créez-en un avant d’ajouter des emplacements.</Vide> : (
+            <TableWrap><table className="table-tp">
+              <thead><tr><th>Code</th><th>Nom</th><th>Adresse</th><th className="num">Emplacements</th><th>État</th></tr></thead>
+              <tbody>{entrepots.map((e) => (
+                <tr key={e.id_entrepot} className={cx(admin && 'cliquable', !e.actif && 'opacity-55')}
+                  onClick={admin ? () => ouvrir('entrepot', { id_entrepot: e.id_entrepot, code_entrepot: e.code_entrepot, nom: e.nom, adresse: e.adresse ?? '', actif: e.actif }) : undefined}>
+                  <td><Code>{e.code_entrepot}</Code></td><td>{e.nom}</td><td className="text-muted">{e.adresse ?? '—'}</td>
+                  <td className="num">{e.nb_emplacements}</td>
+                  <td>{e.actif ? <Pastille ton="conforme">Actif</Pastille> : <Pastille>Désactivé</Pastille>}</td>
+                </tr>))}
+              </tbody></table></TableWrap>
+          )}
+        </Panel>
+      </div>
+      <div className="mb-5">
+        <Panel titre="Emplacements" flush actions={peut('MAGASINIER') && entrepotsActifs.length > 0 && <Button petit onClick={() => ouvrir('emplacement')}>Ajouter</Button>}>
           {!emplacements ? <Chargement /> : (
             <TableWrap><table className="table-tp">
               <thead><tr><th>Code</th><th>Zone</th><th>Entrepôt</th><th className="num">Lots</th></tr></thead>
@@ -166,17 +189,25 @@ export function Parametres() {
           )}
         </Panel>
       )}
-      <Modal titre={{ categorie: 'Nouvelle catégorie', forme: 'Nouvelle forme', labo: 'Nouveau laboratoire', emplacement: 'Nouvel emplacement' }[ajout ?? 'categorie']} ouvert={!!ajout} onClose={() => setAjout(null)}
-        pied={<><Button onClick={() => setAjout(null)}>Annuler</Button><Button variante="primaire" onClick={creer}>Ajouter</Button></>}>
+      <Modal titre={ajout === 'entrepot' && champs.id_entrepot ? `Modifier l’entrepôt ${champs.code_entrepot}` : { categorie: 'Nouvelle catégorie', forme: 'Nouvelle forme', labo: 'Nouveau laboratoire', emplacement: 'Nouvel emplacement', entrepot: 'Nouvel entrepôt' }[ajout ?? 'categorie']} ouvert={!!ajout} onClose={() => setAjout(null)}
+        pied={<><Button onClick={() => setAjout(null)}>Annuler</Button><Button variante="primaire" onClick={creer}>{ajout === 'entrepot' && champs.id_entrepot ? 'Enregistrer' : 'Ajouter'}</Button></>}>
         <div className="flex flex-col gap-4">
           {ajout === 'categorie' && <><Champ label="Code (3 lettres)" aide="Utilisé dans les nouveaux codes produits, jamais modifié ensuite"><input className="field font-mono uppercase" maxLength={3} onChange={c('code_categorie')} /></Champ><Champ label="Libellé"><input className="field" onChange={c('libelle')} /></Champ></>}
           {ajout === 'forme' && <><Champ label="Code (2 lettres)"><input className="field font-mono uppercase" maxLength={2} onChange={c('code_forme')} /></Champ><Champ label="Libellé"><input className="field" onChange={c('libelle')} /></Champ></>}
           {ajout === 'labo' && <><Champ label="Nom"><input className="field" onChange={c('nom')} /></Champ><Champ label="Pays"><input className="field" onChange={c('pays')} /></Champ></>}
           {ajout === 'emplacement' && <>
-            <Champ label="Entrepôt"><select className="field" onChange={c('id_entrepot')}>{entrepots?.map((e) => <option key={e.id_entrepot} value={e.id_entrepot}>{e.code_entrepot} · {e.nom}</option>)}</select></Champ>
+            <Champ label="Entrepôt"><select className="field" onChange={c('id_entrepot')}>{entrepotsActifs.map((e) => <option key={e.id_entrepot} value={e.id_entrepot}>{e.code_entrepot} · {e.nom}</option>)}</select></Champ>
             <Champ label="Code" aide="Ex. A-03-02 (allée, travée, niveau)"><input className="field font-mono uppercase" onChange={c('code_emplacement')} /></Champ>
             <Champ label="Zone"><input className="field" onChange={c('zone')} /></Champ>
             <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-officine" onChange={c('temperature_controlee')} /> Température contrôlée (2–8 °C)</label>
+          </>}
+          {ajout === 'entrepot' && <>
+            <Champ label="Code" aide={champs.id_entrepot ? 'Le code n’est plus modifiable après création' : 'Ex. KIN-02 (majuscules, chiffres et tirets)'}>
+              <input className="field font-mono uppercase" disabled={!!champs.id_entrepot} value={champs.code_entrepot ?? ''} onChange={c('code_entrepot')} />
+            </Champ>
+            <Champ label="Nom"><input className="field" value={champs.nom ?? ''} onChange={c('nom')} /></Champ>
+            <Champ label="Adresse"><textarea className="field" rows={2} value={champs.adresse ?? ''} onChange={c('adresse')} /></Champ>
+            {champs.id_entrepot && <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-officine" checked={champs.actif ?? true} onChange={c('actif')} /> Entrepôt actif</label>}
           </>}
           {erreur && <Erreur message={erreur} />}
         </div>

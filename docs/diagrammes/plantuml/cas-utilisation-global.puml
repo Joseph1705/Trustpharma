@@ -1,0 +1,189 @@
+@startuml cas-utilisation-global
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam packageStyle rectangle
+skinparam ArrowColor #4A5D75
+skinparam actor {
+  BorderColor #10223A
+  BackgroundColor #FFFFFF
+  FontStyle bold
+}
+skinparam usecase {
+  BackgroundColor #E8F5FC
+  BorderColor #4FB3E8
+  FontColor #10223A
+}
+skinparam rectangle {
+  BackgroundColor #F7FAFC
+  BorderColor #B9D4E6
+  FontStyle bold
+}
+
+left to right direction
+title Cas d'utilisation : diagramme global
+
+actor "Visiteur" as Visiteur
+actor "Client (boutique)" as Client
+actor "Utilisateur connecté" as Utilisateur
+actor "Administrateur" as Admin
+actor "Responsable achats" as Achats
+actor "Magasinier" as Magasinier
+actor "Vendeur" as Vendeur
+actor "Responsable" as Responsable
+
+rectangle "Système TrustPharma" {
+  rectangle "Boutique en ligne" {
+    usecase "Consulter le catalogue" as B1
+    usecase "Rechercher un produit" as B2
+    usecase "Gérer le panier" as B3
+    usecase "Créer un compte" as B4
+    usecase "Se connecter" as B5
+    usecase "Passer une commande" as B6
+    usecase "Vérifier stock et prix" as B7
+    usecase "Saisir l'ordonnance" as B8
+    usecase "Suivre ses commandes" as B9
+    usecase "Télécharger la facture" as B10
+    usecase "Annuler une commande\nnon confirmée" as B11
+    usecase "Déclarer un paiement\nMobile Money / virement" as B12
+    usecase "Gérer ses informations" as B13
+  }
+  rectangle "Commun" {
+    usecase "S'authentifier" as C1
+    usecase "Consulter le tableau de bord" as C2
+    usecase "Rechercher par code (scan)" as C3
+    usecase "Consulter stock, lots et mouvements" as C4
+    usecase "Consulter la traçabilité d'un lot" as C5
+    usecase "Imprimer une facture PDF" as C6
+    usecase "Imprimer l'étiquette d'un lot" as C7
+  }
+  rectangle "Administration" {
+    usecase "Gérer les utilisateurs" as A1
+    usecase "Attribuer les rôles" as A2
+    usecase "Gérer les paramètres\n(devise, TVA, alerte péremption)" as A3
+    usecase "Gérer les catégories" as A4
+    usecase "Gérer les formes galéniques" as A5
+    usecase "Gérer les entrepôts" as A6
+    usecase "Désactiver un entrepôt" as A7
+    usecase "Vérifier qu'il est vide" as A8
+  }
+  rectangle "Référentiels et achats" {
+    usecase "Gérer les produits" as R1
+    usecase "Générer le code\nCAT-MOLE-DOSE-FORME" as R2
+    usecase "Gérer les laboratoires" as R3
+    usecase "Gérer les fournisseurs" as R4
+    usecase "Associer produit et fournisseur\n(prix de référence)" as R5
+    usecase "Créer / modifier un bon de commande" as R6
+    usecase "Valider un bon de commande" as R7
+    usecase "Annuler un bon de commande" as R8
+    usecase "Ajouter / changer l'image du produit" as R9
+  }
+  rectangle "Stock" {
+    usecase "Réceptionner une livraison" as M1
+    usecase "Créer ou compléter un lot" as M2
+    usecase "Refuser une quantité (motif)" as M3
+    usecase "Mettre un lot en quarantaine" as M4
+    usecase "Gérer les emplacements" as M5
+    usecase "Changer le statut d'un lot" as M6
+    usecase "Ajuster le stock" as M7
+    usecase "Détruire un lot" as M8
+    usecase "Transférer un lot" as M9
+    usecase "Contrôler la chaîne du froid" as M10
+  }
+  rectangle "Ventes et encaissements" {
+    usecase "Gérer les clients B2B / B2C" as V1
+    usecase "Créer / modifier une vente" as V2
+    usecase "Voir l'aperçu FEFO" as V3
+    usecase "Valider une vente" as V4
+    usecase "Contrôler ordonnance / stupéfiants" as V5
+    usecase "Prélever les lots en FEFO" as V6
+    usecase "Émettre la facture" as V7
+    usecase "Annuler une vente" as V8
+    usecase "Enregistrer un paiement" as V9
+    usecase "Paiement partiel" as V10
+    usecase "Confirmer une commande en ligne" as V11
+    usecase "Vérifier un paiement déclaré\npar le client" as V12
+  }
+  rectangle "Pilotage et contrôle" {
+    usecase "Valider / annuler un bon de commande" as P1
+    usecase "Rappeler ou bloquer un lot" as P2
+    usecase "Identifier les clients destinataires" as P3
+    usecase "Annuler une vente" as P4
+    usecase "Consulter le journal d'audit" as P5
+    usecase "Suivre le tableau de bord" as P6
+  }
+}
+
+Utilisateur --> C1
+Utilisateur --> C2
+Utilisateur --> C3
+Utilisateur --> C4
+Utilisateur --> C5
+Utilisateur --> C6
+Utilisateur --> C7
+Admin --> A1
+Admin --> A3
+Admin --> A4
+Admin --> A5
+Admin --> A6
+A1 .> A2 : <<include>>
+A7 .> A6 : <<extend>>
+A7 .> A8 : <<include>>
+Achats --> R1
+Achats --> R3
+Achats --> R4
+Achats --> R5
+Achats --> R6
+Achats --> R7
+Achats --> R8
+R1 .> R2 : <<include>>
+R9 .> R1 : <<extend>>
+Magasinier --> M1
+Magasinier --> M5
+Magasinier --> M6
+Magasinier --> M7
+Magasinier --> M8
+Magasinier --> M9
+M1 .> M2 : <<include>>
+M3 .> M1 : <<extend>>
+M4 .> M1 : <<extend>>
+M1 .> M10 : <<include>>
+M9 .> M10 : <<include>>
+Vendeur --> V1
+Vendeur --> V2
+Vendeur --> V8
+Vendeur --> V9
+Vendeur --> V11
+V3 .> V2 : <<extend>>
+V4 .> V5 : <<include>>
+V4 .> V6 : <<include>>
+V4 .> V7 : <<include>>
+V10 .> V9 : <<extend>>
+V11 .> V4 : <<include>>
+V12 .> V9 : <<extend>>
+Responsable --> P1
+Responsable --> P2
+Responsable --> P4
+Responsable --> P5
+Responsable --> P6
+P3 .> P2 : <<extend>>
+Achats -|> Utilisateur
+Magasinier -|> Utilisateur
+Vendeur -|> Utilisateur
+Responsable -|> Utilisateur
+Admin -|> Utilisateur
+Client -|> Visiteur
+Visiteur --> B1
+Visiteur --> B2
+Visiteur --> B3
+Visiteur --> B4
+Client --> B5
+Client --> B6
+Client --> B9
+Client --> B11
+Client --> B12
+Client --> B13
+B6 .> B7 : <<include>>
+B8 .> B6 : <<extend>>
+B10 .> B9 : <<extend>>
+@enduml

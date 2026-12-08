@@ -1,0 +1,306 @@
+erDiagram
+  utilisateur {
+    bigint id_utilisateur PK
+    varchar login UK
+    varchar mot_de_passe_hash
+    varchar nom
+    varchar prenom
+    varchar email UK
+    varchar telephone
+    boolean actif
+    timestamptz date_creation
+  }
+  role {
+    bigint id_role PK
+    varchar libelle UK
+    varchar description
+  }
+  utilisateur_role {
+    bigint id_utilisateur PK, FK
+    bigint id_role PK, FK
+  }
+  parametre {
+    varchar cle PK
+    varchar valeur
+  }
+  compteur {
+    varchar cle PK
+    int valeur
+  }
+  journal_audit {
+    bigint id_journal PK
+    timestamptz date_action
+    bigint id_utilisateur FK
+    varchar action
+    varchar entite
+    bigint id_entite
+    jsonb details
+  }
+  categorie {
+    bigint id_categorie PK
+    varchar code_categorie UK "3 lettres"
+    varchar libelle UK
+    text description
+    boolean actif
+  }
+  forme_pharmaceutique {
+    bigint id_forme PK
+    varchar code_forme UK "2 lettres"
+    varchar libelle UK
+  }
+  laboratoire {
+    bigint id_laboratoire PK
+    varchar nom
+    varchar pays
+    boolean actif
+  }
+  produit {
+    bigint id_produit PK
+    varchar code_produit UK "figé par trigger"
+    varchar code_gtin UK
+    varchar designation
+    varchar dci
+    varchar segment_mole
+    int dosage_mg
+    varchar segment_dose
+    bigint id_categorie FK
+    bigint id_forme FK
+    bigint id_laboratoire FK
+    varchar numero_amm
+    varchar classe_reglementaire
+    boolean sur_ordonnance
+    numeric temperature_min
+    numeric temperature_max
+    int seuil_min
+    int seuil_reappro
+    int stock_securite
+    numeric prix_vente
+    boolean actif
+    timestamptz date_creation
+    timestamptz image_maj "version de l'image"
+  }
+  produit_image {
+    bigint id_produit PK, FK
+    varchar type_mime "jpeg, png, webp"
+    bytea contenu
+    int taille "2 Mo max"
+    timestamptz date_maj
+  }
+  fournisseur {
+    bigint id_fournisseur PK
+    varchar code_fournisseur UK "FOU-NOM-NN"
+    varchar raison_sociale
+    varchar contact
+    varchar email
+    varchar telephone
+    text adresse
+    int delai_livraison_jours
+    boolean actif
+    timestamptz date_creation
+  }
+  produit_fournisseur {
+    bigint id_produit PK, FK
+    bigint id_fournisseur PK, FK
+    numeric prix_achat_reference
+    varchar reference_fournisseur
+    int delai_livraison_jours
+  }
+  client {
+    bigint id_client PK
+    varchar code_client UK "CLI-B2B/B2C-NNNN"
+    varchar type_client "B2B ou B2C"
+    varchar nom
+    varchar prenom
+    varchar raison_sociale
+    varchar email
+    varchar telephone
+    text adresse
+    varchar numero_agrement
+    boolean compte_actif
+    timestamptz date_inscription
+    varchar mot_de_passe_hash "compte boutique"
+    timestamptz date_derniere_connexion
+  }
+  bon_commande {
+    bigint id_bc PK
+    varchar reference_bc UK "ACH-AAAA-NNNN"
+    timestamptz date_bc
+    date date_livraison_prevue
+    varchar statut
+    numeric montant_total
+    bigint id_fournisseur FK
+    bigint id_createur FK
+    bigint id_validateur FK
+    timestamptz date_validation
+  }
+  ligne_bon_commande {
+    bigint id_ligne_bc PK
+    bigint id_bc FK
+    bigint id_produit FK
+    int quantite_commandee
+    numeric prix_achat
+    numeric remise
+    numeric montant_ligne
+  }
+  entrepot {
+    bigint id_entrepot PK
+    varchar code_entrepot UK
+    varchar nom
+    text adresse
+    boolean actif
+  }
+  emplacement {
+    bigint id_emplacement PK
+    bigint id_entrepot FK "UK avec code"
+    varchar code_emplacement
+    varchar zone
+    boolean temperature_controlee
+    boolean actif
+  }
+  lot {
+    bigint id_lot PK
+    varchar numero_lot UK "LOT-AAMM-NNN"
+    varchar numero_lot_fabricant
+    bigint id_produit FK
+    date date_fabrication
+    date date_peremption
+    int quantite_initiale
+    int quantite_disponible
+    int quantite_reservee
+    numeric prix_achat_unitaire
+    varchar statut
+    bigint id_emplacement FK
+    timestamptz date_creation
+  }
+  reception {
+    bigint id_reception PK
+    varchar reference_reception UK
+    timestamptz date_reception
+    varchar numero_bl
+    varchar statut
+    bigint id_bc FK
+    bigint id_utilisateur FK
+  }
+  ligne_reception {
+    bigint id_ligne_rec PK
+    bigint id_reception FK
+    bigint id_ligne_bc FK
+    bigint id_lot FK
+    int quantite_recue
+    int quantite_refusee
+    text motif_refus
+  }
+  commande {
+    bigint id_commande PK
+    varchar reference_commande UK "VEN-AAAA-NNNNN"
+    timestamptz date_commande
+    varchar canal "dont EN_LIGNE"
+    varchar statut
+    numeric montant_total
+    numeric remise_totale
+    varchar reference_ordonnance
+    varchar prescripteur
+    bigint id_client FK
+    bigint id_vendeur FK
+    timestamptz date_validation
+    text adresse_livraison
+    varchar telephone_livraison
+    text note_client
+    varchar mode_paiement_prevu
+    varchar reference_paiement_client
+    timestamptz date_declaration_paiement
+  }
+  ligne_commande {
+    bigint id_ligne PK
+    bigint id_commande FK
+    bigint id_produit FK
+    int quantite
+    numeric prix_unitaire
+    numeric remise
+    numeric montant_ligne
+  }
+  affectation_lot {
+    bigint id_affectation PK
+    bigint id_ligne FK
+    bigint id_lot FK
+    int quantite
+    timestamptz date_affectation
+  }
+  mouvement_stock {
+    bigint id_mouvement PK
+    varchar reference_mouvement UK
+    varchar type_mouvement
+    smallint sens "-1, 0 ou +1"
+    int quantite
+    timestamptz date_mouvement
+    text motif
+    bigint id_lot FK
+    bigint id_utilisateur FK
+    bigint id_reception FK
+    bigint id_commande FK
+    bigint id_emplacement_source FK
+    bigint id_emplacement_dest FK
+  }
+  facture {
+    bigint id_facture PK
+    varchar numero_facture UK "FAC-AAAA-NNNNN"
+    timestamptz date_facture
+    numeric montant_ht
+    numeric taux_tva
+    numeric montant_ttc
+    varchar statut
+    bigint id_commande FK, UK
+  }
+  paiement {
+    bigint id_paiement PK
+    varchar reference_paiement UK "PAY-AAAA-NNNNN"
+    numeric montant
+    varchar mode
+    varchar reference_externe
+    timestamptz date_paiement
+    varchar statut
+    bigint id_facture FK
+    bigint id_utilisateur FK
+  }
+
+  utilisateur ||--o{ utilisateur_role : "a"
+  role ||--o{ utilisateur_role : "attribué"
+  utilisateur |o--o{ journal_audit : "auteur"
+
+  categorie ||--o{ produit : "classe"
+  forme_pharmaceutique ||--o{ produit : "forme"
+  laboratoire |o--o{ produit : "fabrique"
+  produit ||--o| produit_image : "illustré par"
+  produit ||--o{ produit_fournisseur : "proposé"
+  fournisseur ||--o{ produit_fournisseur : "propose"
+
+  fournisseur ||--o{ bon_commande : "reçoit"
+  utilisateur ||--o{ bon_commande : "crée / valide"
+  bon_commande ||--|{ ligne_bon_commande : "contient"
+  produit ||--o{ ligne_bon_commande : "commandé"
+  bon_commande ||--o{ reception : "livré par"
+  utilisateur ||--o{ reception : "saisit"
+  reception ||--|{ ligne_reception : "contient"
+  ligne_bon_commande ||--o{ ligne_reception : "reçue en"
+  lot ||--o{ ligne_reception : "créé / complété par"
+
+  entrepot ||--o{ emplacement : "contient"
+  emplacement |o--o{ lot : "range"
+  produit ||--o{ lot : "décliné en"
+
+  client |o--o{ commande : "passe"
+  utilisateur ||--o{ commande : "vend"
+  commande ||--|{ ligne_commande : "contient"
+  produit ||--o{ ligne_commande : "vendu"
+  ligne_commande ||--o{ affectation_lot : "prélevée sur"
+  lot ||--o{ affectation_lot : "prélevé"
+
+  lot ||--o{ mouvement_stock : "historique"
+  utilisateur ||--o{ mouvement_stock : "signe"
+  reception |o--o{ mouvement_stock : "entrée"
+  commande |o--o{ mouvement_stock : "sortie / retour"
+  emplacement |o--o{ mouvement_stock : "source / destination"
+
+  commande ||--o| facture : "facturée"
+  facture ||--o{ paiement : "réglée par"
+  utilisateur ||--o{ paiement : "encaisse"

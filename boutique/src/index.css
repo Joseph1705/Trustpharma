@@ -1,0 +1,114 @@
+@import '@fontsource-variable/archivo/standard.css';
+@import 'tailwindcss';
+
+/*
+  Boutique TrustPharma : même famille que le logiciel de gestion (vert officine, étiquette jaune),
+  mais plus aérée et tournée vers le client : fond blanc, cartes produit, gros boutons tactiles.
+*/
+@theme {
+  --font-sans: 'Archivo Variable', 'Archivo', system-ui, sans-serif;
+  --color-ink: #17262a;
+  --color-muted: #59696d;
+  --color-faint: #8a989b;
+  --color-line: #dfe6e4;
+  --color-paper: #f4f7f6;
+  --color-officine: #0f5c4c;
+  --color-officine-deep: #123a33;
+  --color-officine-soft: #e1eee9;
+  --color-etiquette: #f6d04d;
+  --color-alerte: #b42318;
+  --color-alerte-soft: #fbe9e7;
+  --color-vigilance: #9a5b05;
+  --color-vigilance-soft: #fcf1dc;
+  --color-conforme: #1d6f48;
+  --color-conforme-soft: #e2f2e9;
+  --color-info: #285a8f;
+  --color-info-soft: #e5eef8;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+/* Courbes de ressort (Apple « Designing Fluid Interfaces ») converties en CSS linear().
+   --ressort : amorti critique (damping 1.0, response 0.35 s), sans dépassement : le défaut.
+   --ressort-elan : damping 0.8, response 0.3 s, léger dépassement : seulement après un geste ou un ajout. */
+:root {
+  --ressort: linear(0, 0.0454, 0.1465, 0.2678, 0.3895, 0.5015, 0.5993, 0.6819, 0.75, 0.8052, 0.8493, 0.884, 0.9113, 0.9324, 0.9487, 0.9612, 0.9707, 0.978, 0.9835, 0.9877, 0.9908, 0.9931, 0.9949, 0.9962, 1);
+  --ressort-elan: linear(0, 0.089, 0.274, 0.4743, 0.6502, 0.787, 0.8841, 0.9474, 0.9851, 1.0049, 1.0133, 1.0152, 1.0136, 1.0107, 1.0077, 1.0051, 1.0031, 1.0017, 1.0007, 1.0002, 0.9999, 0.9998, 1);
+  --duree-ressort: 450ms;
+}
+
+/* 100 % : on garde la taille de texte choisie par la personne dans son navigateur. */
+body { margin: 0; background: #fff; color: var(--color-ink); font-family: var(--font-sans); font-size: 1rem; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+
+/* Approche par taille : les grands titres se resserrent, les petits textes s'aèrent. */
+h1 { letter-spacing: -0.022em; line-height: 1.1; }
+h2 { letter-spacing: -0.015em; line-height: 1.2; }
+h3 { letter-spacing: -0.01em; }
+.petit-texte { letter-spacing: 0.01em; }
+:focus-visible { outline: 3px solid var(--color-etiquette); outline-offset: 2px; }
+
+.field {
+  width: 100%; min-height: 44px; border: 1px solid #c9d4d1; border-radius: 10px; background: #fff;
+  padding: 0 12px; font: inherit; font-size: 16px; color: inherit;
+}
+textarea.field { padding: 10px 12px; min-height: 88px; }
+.field:focus { outline: 2px solid var(--color-officine); outline-offset: -1px; border-color: transparent; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px;
+  border-radius: 999px; font-weight: 600; font-size: 15px; border: 1px solid transparent; cursor: pointer; white-space: nowrap;
+  transition: background-color .15s, transform 100ms ease-out, box-shadow .2s;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+/* Réponse à l'appui, pas au relâchement */
+.btn:active:not(:disabled), .appui:active { transform: scale(0.97); }
+.appui { transition: transform 100ms ease-out; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.btn-primaire { background: var(--color-officine); color: #fff; }
+.btn-primaire:hover:not(:disabled) { background: var(--color-officine-deep); }
+.btn-secondaire { background: #fff; color: var(--color-ink); border-color: #c9d4d1; }
+.btn-secondaire:hover:not(:disabled) { background: var(--color-paper); }
+.btn-danger { background: #fff; color: var(--color-alerte); border-color: color-mix(in srgb, var(--color-alerte) 40%, transparent); }
+/* ---- Apparitions : on « matérialise » (flou + échelle + opacité ensemble) plutôt qu'un simple fondu */
+.apparait { animation: apparait var(--duree-ressort) var(--ressort) both; }
+@keyframes apparait { from { opacity: 0; transform: translateY(8px) scale(.985); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+
+/* Image produit : elle arrive quand elle est chargée, sans saut */
+.img-produit { opacity: 0; transform: scale(.97); filter: blur(6px); transition: opacity .35s ease-out, transform var(--duree-ressort) var(--ressort), filter .35s ease-out; }
+.img-produit[data-charge] { opacity: 1; transform: none; filter: none; }
+
+/* Carte produit : se soulève au survol, s'enfonce à l'appui */
+.carte { transition: transform var(--duree-ressort) var(--ressort), box-shadow .3s ease-out, border-color .2s; -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) {
+  .carte:hover { transform: translateY(-3px); box-shadow: 0 14px 32px -14px rgba(18,58,51,.35); border-color: transparent; }
+  .carte:hover .img-produit[data-charge] { transform: scale(1.03); }
+}
+.carte:active { transform: translateY(0) scale(.985); transition-duration: 100ms; }
+
+/* Pastille du panier : petit rebond quand un article arrive (cause visible : l'ajout) */
+.rebond { animation: rebond 550ms var(--ressort-elan); }
+@keyframes rebond { 0% { transform: scale(.6); } 100% { transform: none; } }
+
+/* ---- Matériau translucide de l'en-tête : le contenu défile dessous.
+   Pas de trait fixe : une ombre douce n'apparaît que quand du contenu passe sous l'en-tête. */
+.materiau {
+  background: rgba(255,255,255,.72);
+  -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+  transition: box-shadow .25s ease-out;
+}
+.materiau[data-defile] { box-shadow: 0 1px 0 rgba(18,58,51,.08), 0 8px 24px -16px rgba(18,58,51,.25); }
+
+/* ---- Accessibilité : chaque réglage du système a son équivalent */
+@media (prefers-reduced-motion: reduce) {
+  /* Pas de déplacement ni de rebond : de simples fondus */
+  .apparait { animation: fondu .2s ease-out both; }
+  .rebond { animation: none; }
+  .img-produit, .img-produit[data-charge] { transform: none; filter: none; }
+  .carte, .carte:hover, .carte:active, .btn:active:not(:disabled), .appui:active { transform: none !important; }
+  .carte:hover .img-produit[data-charge] { transform: none; }
+}
+@keyframes fondu { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-transparency: reduce) { .materiau { background: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; } }
+@media (prefers-contrast: more) {
+  .materiau { background: #fff; backdrop-filter: none; box-shadow: 0 1px 0 var(--color-ink); }
+  .carte { border-color: var(--color-ink); }
+  .field, .btn-secondaire { border-color: var(--color-ink); }
+}

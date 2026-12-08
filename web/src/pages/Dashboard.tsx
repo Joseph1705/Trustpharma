@@ -58,7 +58,7 @@ export function Dashboard() {
         <Indicateur label="Unités vendables" valeur={nombre(d.stock.unites_utilisables)} detail={`${d.stock.nb_produits} produits actifs`} />
       </section>
 
-      <div className="mb-5 grid gap-5 xl:grid-cols-[1.6fr_1fr]">
+      <div className="mb-5 grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Panel titre="Chiffre d’affaires par jour">
           <div className="h-[260px]" role="img" aria-label={`Chiffre d'affaires quotidien du ${date(du)} au ${date(au)}`}>
             <ResponsiveContainer width="100%" height="100%">
@@ -147,7 +147,7 @@ export function Dashboard() {
         </Panel>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Panel titre="Ventes récentes" flush actions={<Link to="/ventes" className="text-[13px] text-officine hover:underline">Toutes les ventes</Link>}>
           {d.ventes_recentes.length === 0 ? <Vide>Aucune vente enregistrée.</Vide> : (
             <TableWrap>

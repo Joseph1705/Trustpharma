@@ -1,0 +1,54 @@
+@startuml cas-utilisation-magasinier
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam packageStyle rectangle
+skinparam ArrowColor #4A5D75
+skinparam actor {
+  BorderColor #10223A
+  BackgroundColor #FFFFFF
+  FontStyle bold
+}
+skinparam usecase {
+  BackgroundColor #E8F5FC
+  BorderColor #4FB3E8
+  FontColor #10223A
+}
+skinparam rectangle {
+  BackgroundColor #F7FAFC
+  BorderColor #B9D4E6
+  FontStyle bold
+}
+
+left to right direction
+title Cas d'utilisation : Magasinier
+
+actor "Magasinier" as Magasinier
+
+rectangle "Système TrustPharma" {
+  rectangle "Stock" {
+    usecase "Réceptionner une livraison" as M1
+    usecase "Créer ou compléter un lot" as M2
+    usecase "Refuser une quantité (motif)" as M3
+    usecase "Mettre un lot en quarantaine" as M4
+    usecase "Gérer les emplacements" as M5
+    usecase "Changer le statut d'un lot" as M6
+    usecase "Ajuster le stock" as M7
+    usecase "Détruire un lot" as M8
+    usecase "Transférer un lot" as M9
+    usecase "Contrôler la chaîne du froid" as M10
+  }
+}
+
+Magasinier --> M1
+Magasinier --> M5
+Magasinier --> M6
+Magasinier --> M7
+Magasinier --> M8
+Magasinier --> M9
+M1 .> M2 : <<include>>
+M3 .> M1 : <<extend>>
+M4 .> M1 : <<extend>>
+M1 .> M10 : <<include>>
+M9 .> M10 : <<include>>
+@enduml

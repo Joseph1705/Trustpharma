@@ -1,0 +1,45 @@
+@startuml cas-utilisation-responsable
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam packageStyle rectangle
+skinparam ArrowColor #4A5D75
+skinparam actor {
+  BorderColor #10223A
+  BackgroundColor #FFFFFF
+  FontStyle bold
+}
+skinparam usecase {
+  BackgroundColor #E8F5FC
+  BorderColor #4FB3E8
+  FontColor #10223A
+}
+skinparam rectangle {
+  BackgroundColor #F7FAFC
+  BorderColor #B9D4E6
+  FontStyle bold
+}
+
+left to right direction
+title Cas d'utilisation : Responsable
+
+actor "Responsable" as Responsable
+
+rectangle "Système TrustPharma" {
+  rectangle "Pilotage et contrôle" {
+    usecase "Valider / annuler un bon de commande" as P1
+    usecase "Rappeler ou bloquer un lot" as P2
+    usecase "Identifier les clients destinataires" as P3
+    usecase "Annuler une vente" as P4
+    usecase "Consulter le journal d'audit" as P5
+    usecase "Suivre le tableau de bord" as P6
+  }
+}
+
+Responsable --> P1
+Responsable --> P2
+Responsable --> P4
+Responsable --> P5
+Responsable --> P6
+P3 .> P2 : <<extend>>
+@enduml

@@ -117,7 +117,7 @@ export function FournisseurDetail() {
           {gestion && <Button onClick={() => setEdition(true)}>Modifier</Button>}
           {gestion && f.actif && <Button variante="primaire" onClick={() => nav(`/achats/nouveau?fournisseur=${f.id_fournisseur}`)}>Nouveau bon de commande</Button>}
         </>} />
-      <div className="mb-5 grid gap-5 lg:grid-cols-[1fr_2fr]">
+      <div className="mb-5 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <Panel titre="Coordonnées">
           <Definition items={[['Contact', f.contact], ['Téléphone', f.telephone], ['E-mail', f.email], ['Adresse', f.adresse], ['Délai habituel', f.delai_livraison_jours != null ? `${f.delai_livraison_jours} jours` : null], ['Créé le', date(f.date_creation)]]} />
         </Panel>

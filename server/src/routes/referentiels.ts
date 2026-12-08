@@ -1,10 +1,12 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { z } from 'zod';
 import { getPool, one, many, tx } from '../db.js';
-import { requireAuth, requireRole } from '../auth.js';
+import { requireAuth, requireRole, uid } from '../auth.js';
+import { journaliser } from '../audit.js';
 import { notFound, badRequest } from '../errors.js';
 import { parse, texte, texteOpt, idParam, montant } from '../validate.js';
 import { creerClient, creerFournisseur, creerProduit, modifierProduit } from '../services/referentiels.js';
+import { TAILLE_MAX_IMAGE, enregistrerImageProduit, supprimerImageProduit } from '../services/images.js';
 
 export const referentielsRouter = Router();
 referentielsRouter.use(requireAuth);
@@ -109,6 +111,16 @@ referentielsRouter.put('/produits/:id', requireRole(...GESTION_REF), async (req,
   res.json(await tx((c) => modifierProduit(c, idParam(req.params.id), d)));
 });
 
+// Image du produit : envoyée telle quelle (corps binaire), type vérifié sur les octets.
+// La lecture est publique (boutique) : voir routes/boutique.ts.
+const corpsImage = express.raw({ type: () => true, limit: TAILLE_MAX_IMAGE });
+referentielsRouter.put('/produits/:id/image', requireRole(...GESTION_REF), corpsImage, async (req, res) => {
+  res.json(await tx((c) => enregistrerImageProduit(c, idParam(req.params.id), req.body)));
+});
+referentielsRouter.delete('/produits/:id/image', requireRole(...GESTION_REF), async (req, res) => {
+  res.json(await tx((c) => supprimerImageProduit(c, idParam(req.params.id))));
+});
+
 // ---------------------------------------------------------------- Fournisseurs
 
 const fournisseurSchema = z.object({
@@ -205,10 +217,22 @@ referentielsRouter.post('/clients', requireRole('VENDEUR'), async (req, res) => 
 });
 
 referentielsRouter.put('/clients/:id', requireRole('VENDEUR'), async (req, res) => {
-  const d = parse(clientSchema.omit({ type_client: true }).extend({ compte_actif: z.boolean() }), req.body);
-  const r = await one(getPool(), `UPDATE client SET nom=$2, prenom=$3, raison_sociale=$4, email=$5, telephone=$6, adresse=$7,
-    numero_agrement=$8, compte_actif=$9 WHERE id_client=$1 RETURNING *`,
-  [idParam(req.params.id), d.nom, d.prenom, d.raison_sociale, d.email ?? null, d.telephone, d.adresse, d.numero_agrement, d.compte_actif]);
+  const d = parse(clientSchema.omit({ type_client: true }).extend({ compte_actif: z.boolean(), agrement_verifie: z.boolean().optional() }), req.body);
+  // Un numéro saisi ou changé par le vendeur est vérifié par lui ; sinon on garde l'état, sauf décision explicite.
+  const id = idParam(req.params.id);
+  const r = await tx(async (c) => {
+    const avant = await one(c, 'SELECT numero_agrement, agrement_verifie FROM client WHERE id_client = $1 FOR UPDATE', [id]);
+    if (!avant) throw notFound('Client introuvable');
+    const apres = await one(c, `UPDATE client SET nom=$2, prenom=$3, raison_sociale=$4, email=$5, telephone=$6, adresse=$7,
+      agrement_verifie = CASE WHEN $8::varchar IS DISTINCT FROM numero_agrement THEN COALESCE($10, TRUE) ELSE COALESCE($10, agrement_verifie) END,
+      numero_agrement=$8, compte_actif=$9 WHERE id_client=$1 RETURNING *`,
+    [id, d.nom, d.prenom, d.raison_sociale, d.email ?? null, d.telephone, d.adresse, d.numero_agrement, d.compte_actif, d.agrement_verifie ?? null]);
+    // Traçabilité : qui a reconnu (ou retiré) l'agrément ouvrant l'accès aux stupéfiants
+    const etat = (x: any) => !!x.numero_agrement && x.agrement_verifie;
+    if (etat(avant) !== etat(apres) || (etat(apres) && avant.numero_agrement !== apres.numero_agrement))
+      await journaliser(c, uid(req), etat(apres) ? 'AGREMENT_VERIFIE' : 'AGREMENT_RETIRE', 'client', id, { numero_agrement: apres.numero_agrement });
+    return apres;
+  });
   if (!r) throw notFound('Client introuvable');
   res.json(r);
 });
@@ -220,13 +244,30 @@ referentielsRouter.get('/emplacements', async (_req, res) => {
       (SELECT COUNT(*)::int FROM lot l WHERE l.id_emplacement = e.id_emplacement AND l.quantite_disponible > 0) AS nb_lots
     FROM emplacement e JOIN entrepot en USING (id_entrepot) ORDER BY en.code_entrepot, e.code_emplacement`));
 });
-referentielsRouter.get('/entrepots', async (_req, res) => res.json(await many(getPool(), 'SELECT * FROM entrepot ORDER BY code_entrepot')));
+referentielsRouter.get('/entrepots', async (_req, res) => res.json(await many(getPool(), `SELECT en.*,
+    (SELECT COUNT(*)::int FROM emplacement e WHERE e.id_entrepot = en.id_entrepot AND e.actif) AS nb_emplacements
+  FROM entrepot en ORDER BY en.code_entrepot`)));
 referentielsRouter.post('/entrepots', requireRole(), async (req, res) => {
-  const d = parse(z.object({ code_entrepot: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{2,50}$/), nom: texte(100), adresse: texteOpt(2000) }), req.body);
+  const d = parse(z.object({ code_entrepot: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{2,50}$/, 'majuscules, chiffres et tirets'), nom: texte(100), adresse: texteOpt(2000) }), req.body);
   res.status(201).json(await one(getPool(), 'INSERT INTO entrepot (code_entrepot, nom, adresse) VALUES ($1,$2,$3) RETURNING *', [d.code_entrepot, d.nom, d.adresse]));
+});
+referentielsRouter.put('/entrepots/:id', requireRole(), async (req, res) => {
+  const d = parse(z.object({ nom: texte(100), adresse: texteOpt(2000), actif: z.boolean() }), req.body);
+  const id = idParam(req.params.id);
+  if (!d.actif) {
+    const occupe = await one(getPool(), `SELECT 1 FROM lot l JOIN emplacement e USING (id_emplacement)
+      WHERE e.id_entrepot = $1 AND l.quantite_disponible > 0 LIMIT 1`, [id]);
+    if (occupe) throw badRequest('Cet entrepôt contient encore du stock : transférez les lots avant de le désactiver');
+  }
+  const r = await one(getPool(), 'UPDATE entrepot SET nom=$2, adresse=$3, actif=$4 WHERE id_entrepot=$1 RETURNING *', [id, d.nom, d.adresse, d.actif]);
+  if (!r) throw notFound('Entrepôt introuvable');
+  res.json(r);
 });
 referentielsRouter.post('/emplacements', requireRole('MAGASINIER'), async (req, res) => {
   const d = parse(z.object({ id_entrepot: z.coerce.number().int().positive(), code_emplacement: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{2,50}$/, 'majuscules, chiffres et tirets'), zone: texteOpt(50), temperature_controlee: z.boolean().default(false) }), req.body);
+  const ent = await one(getPool(), 'SELECT actif FROM entrepot WHERE id_entrepot = $1', [d.id_entrepot]);
+  if (!ent) throw notFound('Entrepôt introuvable');
+  if (!ent.actif) throw badRequest('Cet entrepôt est désactivé');
   res.status(201).json(await one(getPool(), 'INSERT INTO emplacement (id_entrepot, code_emplacement, zone, temperature_controlee) VALUES ($1,$2,$3,$4) RETURNING *', [d.id_entrepot, d.code_emplacement, d.zone, d.temperature_controlee]));
 });
 referentielsRouter.put('/emplacements/:id', requireRole('MAGASINIER'), async (req, res) => {

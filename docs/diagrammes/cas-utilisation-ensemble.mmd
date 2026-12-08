@@ -1,0 +1,31 @@
+flowchart LR
+  U["«acteur»<br/><b>Utilisateur connecté</b>"]:::acteur
+  ADM["«acteur»<br/><b>Administrateur</b><br/><i>+ tous les droits</i>"]:::acteur
+  ACH["«acteur»<br/><b>Responsable achats</b>"]:::acteur
+  MAG["«acteur»<br/><b>Magasinier</b>"]:::acteur
+  VEN["«acteur»<br/><b>Vendeur</b>"]:::acteur
+  RES["«acteur»<br/><b>Responsable</b>"]:::acteur
+  VIS["«acteur»<br/><b>Visiteur</b>"]:::acteur
+  CLI["«acteur»<br/><b>Client (boutique)</b>"]:::acteur
+  subgraph SYS["Système TrustPharma"]
+    direction TB
+    P_COM[["Commun : connexion, tableau de bord,<br/>recherche, consultation du stock"]]
+    P_ADM[["Administration"]]
+    P_REF[["Référentiels et achats"]]
+    P_STK[["Stock"]]
+    P_VTE[["Ventes et encaissements"]]
+    P_PIL[["Pilotage et contrôle"]]
+    P_BTQ[["Boutique en ligne"]]
+  end
+  ADM & ACH & MAG & VEN & RES -.->|hérite de| U
+  U --- P_COM
+  ADM --- P_ADM
+  ACH --- P_REF
+  MAG --- P_STK
+  VEN --- P_VTE
+  RES --- P_PIL
+  CLI -.->|hérite de| VIS
+  VIS --- P_BTQ
+  CLI --- P_BTQ
+  P_BTQ -.->|«commande = vente EN_LIGNE»| P_VTE
+  classDef acteur fill:#ffffff,stroke:#10223a,stroke-width:1.5px,color:#10223a

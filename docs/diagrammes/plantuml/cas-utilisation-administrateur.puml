@@ -1,0 +1,54 @@
+@startuml cas-utilisation-administrateur
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam packageStyle rectangle
+skinparam ArrowColor #4A5D75
+skinparam actor {
+  BorderColor #10223A
+  BackgroundColor #FFFFFF
+  FontStyle bold
+}
+skinparam usecase {
+  BackgroundColor #E8F5FC
+  BorderColor #4FB3E8
+  FontColor #10223A
+}
+skinparam rectangle {
+  BackgroundColor #F7FAFC
+  BorderColor #B9D4E6
+  FontStyle bold
+}
+
+left to right direction
+title Cas d'utilisation : Administrateur
+
+actor "Administrateur" as Admin
+
+rectangle "Système TrustPharma" {
+  rectangle "Administration" {
+    usecase "Gérer les utilisateurs" as A1
+    usecase "Attribuer les rôles" as A2
+    usecase "Gérer les paramètres\n(devise, TVA, alerte péremption)" as A3
+    usecase "Gérer les catégories" as A4
+    usecase "Gérer les formes galéniques" as A5
+    usecase "Gérer les entrepôts" as A6
+    usecase "Désactiver un entrepôt" as A7
+    usecase "Vérifier qu'il est vide" as A8
+  }
+}
+
+Admin --> A1
+Admin --> A3
+Admin --> A4
+Admin --> A5
+Admin --> A6
+A1 .> A2 : <<include>>
+A7 .> A6 : <<extend>>
+A7 .> A8 : <<include>>
+
+note bottom of Admin
+  Hérite aussi de tous les autres rôles :
+  le serveur lui ouvre chaque action.
+end note
+@enduml

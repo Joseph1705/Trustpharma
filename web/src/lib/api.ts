@@ -5,11 +5,12 @@ export class ApiError extends Error {
 }
 
 async function requete<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const binaire = body instanceof Blob;
   const r = await fetch(`/api${url}`, {
     method,
     credentials: 'same-origin',
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: binaire ? { 'Content-Type': (body as Blob).type || 'application/octet-stream' } : body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: binaire ? (body as Blob) : body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = r.headers.get('content-type')?.includes('json') ? await r.json() : null;
   if (!r.ok) {
@@ -24,6 +25,8 @@ export const api = {
   post: <T = any>(url: string, body?: unknown) => requete<T>('POST', url, body ?? {}),
   put: <T = any>(url: string, body: unknown) => requete<T>('PUT', url, body),
   del: <T = any>(url: string) => requete<T>('DELETE', url),
+  /** Envoi d'un fichier brut (image) */
+  putFichier: <T = any>(url: string, fichier: Blob) => requete<T>('PUT', url, fichier),
 };
 
 export function qs(params: Record<string, string | number | null | undefined>) {

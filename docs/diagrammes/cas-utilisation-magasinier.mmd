@@ -1,0 +1,27 @@
+flowchart LR
+  ACT_MAGASINIER["«acteur»<br/><b>Magasinier</b>"]:::acteur
+  subgraph SYS_MAGASINIER["Stock"]
+    direction TB
+    M1(["Réceptionner une livraison"])
+    M2(["Créer ou compléter un lot"])
+    M3(["Refuser une quantité (motif)"])
+    M4(["Mettre un lot en quarantaine"])
+    M5(["Gérer les emplacements"])
+    M6(["Changer le statut d'un lot"])
+    M7(["Ajuster le stock"])
+    M8(["Détruire un lot"])
+    M9(["Transférer un lot"])
+    M10(["Contrôler la chaîne du froid"])
+  end
+  ACT_MAGASINIER --- M1
+  ACT_MAGASINIER --- M5
+  ACT_MAGASINIER --- M6
+  ACT_MAGASINIER --- M7
+  ACT_MAGASINIER --- M8
+  ACT_MAGASINIER --- M9
+  M1 -.->|«include»| M2
+  M3 -.->|«extend»| M1
+  M4 -.->|«extend»| M1
+  M1 -.->|«include»| M10
+  M9 -.->|«include»| M10
+  classDef acteur fill:#ffffff,stroke:#10223a,stroke-width:1.5px,color:#10223a

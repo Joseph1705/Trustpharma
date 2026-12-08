@@ -8,6 +8,7 @@ import { HttpError } from './errors.js';
 import { authRouter, adminRouter } from './routes/admin.js';
 import { referentielsRouter } from './routes/referentiels.js';
 import { operationsRouter } from './routes/operations.js';
+import { boutiqueRouter, publicRouter } from './routes/boutique.js';
 
 /** Traduit les erreurs PostgreSQL en messages compréhensibles. */
 function erreurPg(e: any): HttpError | null {
@@ -35,12 +36,23 @@ export function createApp() {
 
   app.get('/api/sante', (_req, res) => res.json({ ok: true }));
   app.use('/api/auth', authRouter);
+  app.use('/api/boutique', boutiqueRouter);
+  app.use('/api', publicRouter);
   app.use('/api', adminRouter);
   app.use('/api', referentielsRouter);
   app.use('/api', operationsRouter);
   app.use('/api', (_req, res) => res.status(404).json({ erreur: 'Route inconnue' }));
 
-  const webDist = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'web', 'dist');
+  // Boutique en ligne (application séparée, servie sous /boutique/)
+  const racine = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const boutiqueDist = join(racine, 'boutique', 'dist');
+  if (existsSync(boutiqueDist)) {
+    app.get(/^\/boutique$/, (_req, res) => res.redirect(301, '/boutique/'));
+    app.use('/boutique', express.static(boutiqueDist, { index: false, maxAge: '1h' }));
+    app.get(/^\/boutique\/.*/, (_req, res) => res.sendFile(join(boutiqueDist, 'index.html')));
+  }
+
+  const webDist = join(racine, 'web', 'dist');
   if (existsSync(webDist)) {
     app.use(express.static(webDist, { index: false, maxAge: '1h' }));
     app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(join(webDist, 'index.html')));

@@ -1,0 +1,52 @@
+@startuml cas-utilisation-commun
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam packageStyle rectangle
+skinparam ArrowColor #4A5D75
+skinparam actor {
+  BorderColor #10223A
+  BackgroundColor #FFFFFF
+  FontStyle bold
+}
+skinparam usecase {
+  BackgroundColor #E8F5FC
+  BorderColor #4FB3E8
+  FontColor #10223A
+}
+skinparam rectangle {
+  BackgroundColor #F7FAFC
+  BorderColor #B9D4E6
+  FontStyle bold
+}
+
+left to right direction
+title Cas d'utilisation : Utilisateur connecté
+
+actor "Utilisateur connecté" as Utilisateur
+
+rectangle "Système TrustPharma" {
+  rectangle "Commun" {
+    usecase "S'authentifier" as C1
+    usecase "Consulter le tableau de bord" as C2
+    usecase "Rechercher par code (scan)" as C3
+    usecase "Consulter stock, lots et mouvements" as C4
+    usecase "Consulter la traçabilité d'un lot" as C5
+    usecase "Imprimer une facture PDF" as C6
+    usecase "Imprimer l'étiquette d'un lot" as C7
+  }
+}
+
+Utilisateur --> C1
+Utilisateur --> C2
+Utilisateur --> C3
+Utilisateur --> C4
+Utilisateur --> C5
+Utilisateur --> C6
+Utilisateur --> C7
+
+note bottom of Utilisateur
+  Acteur général : chaque rôle
+  en hérite.
+end note
+@enduml

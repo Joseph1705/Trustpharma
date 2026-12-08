@@ -23,6 +23,27 @@ de conception « TrustPharma — Document de conception du MVP » v1.0 (21 novem
 | Tableau de bord | Chiffre d’affaires, ventes, panier moyen, valeur du stock, CA par jour, produits les plus vendus, produits sous le seuil, lots proches de la péremption, lots retirés de la vente, ventes et réceptions récentes. |
 | Scan | Barre de recherche globale : un code lot, produit, GTIN, vente, facture, achat, client ou fournisseur ouvre directement sa fiche. |
 
+## Boutique en ligne
+
+Application séparée (`boutique/`), servie par la même API sous **`/boutique/`** et reliée à la gestion par l’API publique
+`/api/boutique/*`. Elle ne lit et n’écrit que dans les tables de gestion : pas de copie du catalogue ni des clients.
+
+| Côté client | Côté gestion |
+|---|---|
+| Catalogue : produits actifs avec prix, image, disponibilité réelle (quantité affichée plafonnée à 500) | Les produits viennent du référentiel ; l’image se choisit à la création ou à la modification du produit |
+| Compte particulier (B2C) ou professionnel (B2B, n° d’agrément) : e-mail + mot de passe | Le compte est une fiche `client` ordinaire (`CLI-B2C-…`, `CLI-B2B-…`) |
+| Panier, commande avec adresse et téléphone de livraison | La commande devient une **vente `EN_LIGNE` en brouillon**, signée par le compte technique `boutique-en-ligne` (désactivé) |
+| Ordonnance (référence + prescripteur) exigée pour les produits sur ordonnance ; stupéfiants réservés aux officines agréées | Mêmes contrôles que la vente au comptoir (règle 14) ; stock vérifié à la commande |
+| Suivi : reçue → confirmée et facturée → payée ; facture PDF ; annulation tant que non confirmée | « Valider et facturer » prélève les lots en FEFO et émet la facture ; filtre « Boutique en ligne » dans Ventes |
+| Paiement : à la livraison, Mobile Money ou virement (n° de transaction déclaré) | Le vendeur vérifie la transaction puis enregistre le paiement (mode et référence préremplis) |
+
+Le paiement en ligne n’est **pas** relié à un opérateur (Mobile Money, carte) : il faudrait un contrat et des identifiants
+marchands. Le client déclare sa référence, un vendeur la contrôle. Sessions client et personnel sont séparées (cookies et jetons distincts) ;
+connexion et inscription limitées en tentatives. Images : JPEG, PNG ou WebP, 2 Mo maximum, type vérifié sur les octets, stockées en base
+(table `produit_image`, incluses dans les sauvegardes).
+
+En développement : `npm run dev:boutique` puis http://localhost:5174/boutique/ (API sur le port 4000).
+
 ## Garanties en base de données (règles de gestion)
 
 - Les codes métier (produit, lot, fournisseur, client, achat, vente, facture) **ne peuvent pas être modifiés** : trigger `interdire_modif_code`.
@@ -64,9 +85,10 @@ mot de passe `TrustPharma2026!` (démo uniquement ; changez-le via `SEED_PASSWOR
 cd server && TP_TEST_DATABASE_URL=postgresql://user:motdepasse@localhost:5432/trustpharma_test npm test
 ```
 
-31 tests sur une vraie base PostgreSQL (la base de test est vidée à chaque exécution) : codification, recherche par code, scénario end-to-end
+42 tests sur une vraie base PostgreSQL (la base de test est vidée à chaque exécution) : codification, recherche par code, scénario end-to-end
 de la section 9, FEFO, ordonnances, lots bloqués/rappelés/périmés, stock insuffisant sans écriture partielle,
-annulation par contre-mouvements, immuabilité, références parallèles, validations concurrentes.
+annulation par contre-mouvements, immuabilité, références parallèles, validations concurrentes,
+entrepôts, images produit, boutique en ligne (comptes, catalogue, commande, contrôles, cloisonnement entre clients).
 
 Parcours dans l’interface (Playwright ; démo chargée, API et interface lancées) :
 

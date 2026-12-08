@@ -40,12 +40,21 @@
   --color-info-soft: #e5eef8;
 }
 
+/* Courbes de ressort (Apple « Designing Fluid Interfaces ») converties en CSS linear().
+   --ressort : amorti critique (damping 1.0, response 0.35 s), sans dépassement : le défaut.
+   --ressort-elan : damping 0.8, response 0.3 s : uniquement quand un geste a donné de l'élan. */
+:root {
+  --ressort: linear(0, 0.0454, 0.1465, 0.2678, 0.3895, 0.5015, 0.5993, 0.6819, 0.75, 0.8052, 0.8493, 0.884, 0.9113, 0.9324, 0.9487, 0.9612, 0.9707, 0.978, 0.9835, 0.9877, 0.9908, 0.9931, 0.9949, 0.9962, 1);
+  --ressort-elan: linear(0, 0.089, 0.274, 0.4743, 0.6502, 0.787, 0.8841, 0.9474, 0.9851, 1.0049, 1.0133, 1.0152, 1.0136, 1.0107, 1.0077, 1.0051, 1.0031, 1.0017, 1.0007, 1.0002, 0.9999, 0.9998, 1);
+  --duree-ressort: 450ms;
+}
+
 html { -webkit-text-size-adjust: 100%; }
 body {
   background: var(--color-paper);
   color: var(--color-ink);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 0.875rem; /* 14 px par défaut, mais suit la taille de texte choisie dans le navigateur */
   line-height: 1.5;
   font-feature-settings: 'tnum' 1;
   -webkit-font-smoothing: antialiased;
@@ -53,7 +62,14 @@ body {
 
 :focus-visible { outline: 2px solid var(--color-officine); outline-offset: 2px; border-radius: 4px; }
 
-h1, h2, h3 { letter-spacing: -0.01em; }
+/* Approche par taille : les titres se resserrent, les petites étiquettes s'aèrent. */
+h1 { letter-spacing: -0.018em; }
+h2, h3 { letter-spacing: -0.008em; }
+.petit-texte { letter-spacing: 0.012em; }
+
+/* Réponse à l'appui, pas au relâchement */
+.appui { transition: transform 100ms ease-out, background-color .15s, color .15s, border-color .15s; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.appui:active:not(:disabled) { transform: scale(0.97); }
 
 @layer components {
 /* Étiquette de lot : encoche à gauche, comme une étiquette découpée */
@@ -71,7 +87,9 @@ h1, h2, h3 { letter-spacing: -0.01em; }
 .table-tp td { padding: 9px 12px; border-bottom: 1px solid var(--color-line); vertical-align: middle; }
 .table-tp tbody tr:last-child td { border-bottom: 0; }
 .table-tp tbody tr.cliquable { cursor: pointer; }
+.table-tp tbody tr.cliquable td { transition: background-color .12s; }
 .table-tp tbody tr.cliquable:hover td { background: #f7faf9; }
+.table-tp tbody tr.cliquable:active td { background: var(--color-officine-soft); transition-duration: 0s; }
 .table-tp .num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .field {
@@ -84,11 +102,74 @@ textarea.field { height: auto; padding: 8px 10px; }
 
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+/* ---- Barre du haut : matériau translucide, le contenu défile dessous.
+   Le trait n'apparaît que quand du contenu passe sous la barre (effet de bord de défilement). */
+.materiau {
+  background: rgba(241, 244, 243, .72);
+  -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: 0 1px 0 transparent;
+  transition: box-shadow .25s ease-out;
+}
+.materiau[data-defile] { box-shadow: 0 1px 0 var(--color-line), 0 8px 20px -16px rgba(18,58,51,.3); }
+
+/* ---- Pastille de comptage : petit rebond quand le nombre change (cause visible : une nouvelle commande) */
+.rebond { animation: rebond 550ms var(--ressort-elan); }
+@keyframes rebond { 0% { transform: scale(.6); } 100% { transform: none; } }
+
+/* ---- Changement de page : simple fondu, pas de déplacement */
+.page-in { animation: fondu .18s ease-out both; }
+@keyframes fondu { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---- Fenêtres : elles se matérialisent depuis le centre et repartent par le même chemin */
+dialog.fenetre {
+  opacity: 0; transform: translateY(10px) scale(.97);
+  transition: opacity .2s ease-out, transform var(--duree-ressort) var(--ressort), overlay .25s allow-discrete, display .25s allow-discrete;
+}
+dialog.fenetre[open] { opacity: 1; transform: none; }
+@starting-style { dialog.fenetre[open] { opacity: 0; transform: translateY(10px) scale(.97); } }
+dialog.fenetre::backdrop {
+  background-color: rgb(18 58 51 / 0); -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0);
+  transition: background-color .25s ease-out, backdrop-filter .25s ease-out, overlay .25s allow-discrete, display .25s allow-discrete;
+}
+dialog.fenetre[open]::backdrop { background-color: rgb(18 58 51 / .38); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+@starting-style { dialog.fenetre[open]::backdrop { background-color: rgb(18 58 51 / 0); backdrop-filter: blur(0); } }
+
+/* ---- Notifications : entrent par le bas, sortent par le bas */
+.toast { transition: opacity .2s ease-out, transform var(--duree-ressort) var(--ressort); }
+.toast-in { animation: glisse var(--duree-ressort) var(--ressort) both; }
+.toast[data-sortie] { opacity: 0; transform: translateY(12px) scale(.98); }
+@keyframes glisse { from { transform: translateY(12px) scale(.98); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes panneau { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.panneau-in { animation: panneau var(--duree-ressort) var(--ressort) both; }
+
+/* ---- Menu latéral sur mobile : entre par la gauche, se referme vers la gauche, suit le doigt */
+@media (max-width: 1023.98px) {
+  .tiroir { transform: translateX(-100%); visibility: hidden; transition: transform var(--duree-ressort) var(--ressort), visibility 0s linear var(--duree-ressort); }
+  /* Le glissement horizontal appartient au tiroir : le navigateur ne garde que le défilement vertical */
+  .tiroir, .tiroir * { touch-action: pan-y; }
+  .tiroir[data-ouvert] { transform: none; visibility: visible; transition: transform var(--duree-ressort) var(--ressort), visibility 0s; box-shadow: 0 0 48px -8px rgba(0,0,0,.35); }
+  .voile { opacity: 0; pointer-events: none; transition: opacity .3s ease-out; }
+  .voile[data-ouvert] { opacity: 1; pointer-events: auto; }
 }
 
-@keyframes glisse { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
-.toast-in { animation: glisse 180ms ease-out; }
-@keyframes panneau { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
-.panneau-in { animation: panneau 200ms ease-out; }
+/* ---- Accessibilité : chaque réglage du système a son équivalent */
+@media (prefers-reduced-motion: reduce) {
+  /* Pas de glissement ni de ressort : des fondus courts */
+  .appui:active:not(:disabled) { transform: none; }
+  dialog.fenetre, dialog.fenetre[open], .toast[data-sortie] { transform: none; }
+  @starting-style { dialog.fenetre[open] { transform: none; } }
+  .toast-in, .panneau-in { animation: fondu .2s ease-out both; }
+  .rebond { animation: none; }
+}
+@media (max-width: 1023.98px) and (prefers-reduced-motion: reduce) {
+  .tiroir { transform: none; opacity: 0; transition: opacity .2s ease-out, visibility 0s linear .2s; }
+  .tiroir[data-ouvert] { opacity: 1; transition: opacity .2s ease-out, visibility 0s; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .materiau { background: var(--color-paper); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  dialog.fenetre[open]::backdrop { backdrop-filter: none; background-color: rgb(18 58 51 / .55); }
+}
+@media (prefers-contrast: more) {
+  .materiau, .materiau[data-defile] { background: var(--color-paper); backdrop-filter: none; box-shadow: 0 1px 0 var(--color-ink); }
+  .field { border-color: var(--color-ink); }
+}

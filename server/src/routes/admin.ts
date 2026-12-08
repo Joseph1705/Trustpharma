@@ -5,6 +5,7 @@ import { COOKIE, ROLES, hashPassword, requireAuth, requireRole, setSessionCookie
 import { HttpError, badRequest, notFound, conflict } from '../errors.js';
 import { parse, texte, texteOpt, idParam } from '../validate.js';
 import { journaliser } from '../audit.js';
+import { COMPTE_BOUTIQUE } from '../services/boutique.js';
 
 export const authRouter = Router();
 
@@ -59,7 +60,7 @@ adminRouter.get('/utilisateurs', requireRole('ADMINISTRATEUR'), async (_req, res
     SELECT u.id_utilisateur, u.login, u.nom, u.prenom, u.email, u.telephone, u.actif, u.date_creation,
            COALESCE(array_agg(r.libelle ORDER BY r.libelle) FILTER (WHERE r.libelle IS NOT NULL), '{}') AS roles
     FROM utilisateur u LEFT JOIN utilisateur_role ur USING (id_utilisateur) LEFT JOIN role r USING (id_role)
-    GROUP BY u.id_utilisateur ORDER BY u.nom`));
+    WHERE u.login <> $1 GROUP BY u.id_utilisateur ORDER BY u.nom`, [COMPTE_BOUTIQUE]));
 });
 
 adminRouter.get('/roles', async (_req, res) => res.json(await many(getPool(), 'SELECT * FROM role ORDER BY id_role')));
@@ -92,6 +93,8 @@ adminRouter.put('/utilisateurs/:id', requireRole('ADMINISTRATEUR'), async (req, 
   if (id === uid(req) && (d.actif === false || !d.roles.includes('ADMINISTRATEUR')))
     throw conflict('Vous ne pouvez pas retirer vos propres droits d’administrateur');
   await tx(async (c) => {
+    const tech = await one(c, 'SELECT 1 FROM utilisateur WHERE id_utilisateur = $1 AND login = $2', [id, COMPTE_BOUTIQUE]);
+    if (tech) throw conflict('Le compte technique de la boutique en ligne ne se modifie pas');
     const r = await one(c, `UPDATE utilisateur SET login=$2, nom=$3, prenom=$4, email=$5, telephone=$6, actif=COALESCE($7, actif)
       WHERE id_utilisateur=$1 RETURNING id_utilisateur`, [id, d.login, d.nom, d.prenom, d.email ?? null, d.telephone, d.actif ?? null]);
     if (!r) throw notFound('Utilisateur introuvable');

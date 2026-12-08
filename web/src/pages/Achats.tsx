@@ -171,7 +171,7 @@ export function AchatDetail() {
           {b.statut === 'BROUILLON' && peut('RESPONSABLE_ACHATS', 'RESPONSABLE') && <Button variante="primaire" chargement={envoi} onClick={valider}>Valider le bon</Button>}
           {recevable && peut('MAGASINIER') && <Button variante="primaire" onClick={() => nav(`/receptions/nouvelle?bc=${b.id_bc}`)}>Réceptionner</Button>}
         </>} />
-      <div className="mb-5 grid gap-5 lg:grid-cols-[1fr_2fr]">
+      <div className="mb-5 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <Panel titre="Informations">
           <Definition items={[
             ['Fournisseur', <><Code>{b.code_fournisseur}</Code> {b.raison_sociale}</>], ['Créé le', dateHeure(b.date_bc)], ['Par', b.createur],

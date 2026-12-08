@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Droits par rôle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE  : clinique et précis, comme une procédure qualité d'entrepôt pharmaceutique.
+   IDEA   : le tableau des habilitations affiché au mur du dépôt, rôles en étiquettes de lot jaunes.
+   PICTURE: la matrice elle-même, en premier écran ; cliquer un rôle l'éclaire.
+   COLOUR and TYPE : vert officine profond en bandeau, blanc, jaune étiquette en accent ; Archivo (celle du logiciel).
+   LAYOUT : bandeau titre, matrice pleine largeur, puis boutique, règles transverses, feuille de route. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0f1b19);--ink:light-dark(#17262a,#e7efec);--muted:light-dark(#59696d,#9db0ab);
+  --line:light-dark(#dfe6e4,#25363a);--soft:light-dark(#f1f4f3,#152523);
+  --deep:light-dark(#123a33,#0a2722);--green:light-dark(#0f5c4c,#5fc4a6);--greensoft:light-dark(#e1eee9,#173a32);
+  --tag:#f6d04d;--tagink:#3a2f05;--warn:light-dark(#9a5b05,#e8b25a);--warnsoft:light-dark(#fcf1dc,#3a2a0e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.scroll{overflow-x:auto}html{scroll-padding-top:72px}
+h1{font-size:clamp(30px,4.4vw,46px);line-height:1.05;letter-spacing:-.022em;margin:0 0 14px;text-wrap:balance;font-weight:700}
+h2{font-size:clamp(22px,2.6vw,28px);line-height:1.15;letter-spacing:-.015em;margin:0 0 8px;text-wrap:balance}
+p{margin:0 0 12px;max-width:70ch}
+.hero{background:var(--deep);color:#fff}
+.hero p{color:rgba(255,255,255,.82);font-size:17px}
+.hero .meta{font-size:14px;color:rgba(255,255,255,.6);margin-top:18px}
+.nav{display:flex;gap:6px 18px;flex-wrap:wrap;margin-top:22px;font-size:15px}
+.nav a{color:#fff;text-decoration:none;border-bottom:1px solid rgba(255,255,255,.35);padding:4px 0}
+.nav a:hover{border-color:var(--tag)}
+
+/* Étiquettes de rôle */
+.roles{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 18px}
+.role{--n:6px;appearance:none;border:0;cursor:pointer;font:600 14px/1 Archivo,sans-serif;min-height:44px;padding:0 16px 0 20px;
+  background:var(--soft);color:var(--ink);clip-path:polygon(var(--n) 0,100% 0,100% 100%,var(--n) 100%,0 50%);
+  transition:background-color .15s,transform .1s}
+.role:active{transform:scale(.97)}
+.role[aria-pressed=true]{background:var(--tag);color:var(--tagink)}
+.role:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.aide{font-size:14px;color:var(--muted)}
+
+/* Matrice */
+table{border-collapse:separate;border-spacing:0;width:100%}
+.mx{min-width:720px}
+.mx th,.mx td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.mx thead th{font-size:13px;font-weight:600;color:var(--muted);text-align:center;white-space:nowrap;position:sticky;top:0;background:var(--bg)}
+.mx thead th:first-child{text-align:left}
+.mx td.c{text-align:center;width:13%;transition:background-color .2s,opacity .2s}
+.mx .grp td{background:var(--soft);font-weight:600;font-size:14px;color:var(--green);padding-top:14px}
+.mx td.a{font-size:15px}
+.mx td.a small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.ok{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--green);color:#fff;font-size:15px;font-weight:700}
+.ad{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;border:2px solid var(--green);color:var(--green);font-size:13px;font-weight:700}
+.no{color:var(--line);font-size:18px}
+.lu{font-size:13px;color:var(--muted)}
+.mx.focus td.c,.mx.focus thead th.c{opacity:.35}
+.mx.focus td.c.on,.mx.focus thead th.c.on{opacity:1;background:color-mix(in srgb,var(--tag) 22%,transparent)}
+.mx.focus tbody tr.sans td.a{opacity:.45}
+.court{display:none}
+@media(max-width:700px){
+  .mx{min-width:0;table-layout:fixed}
+  .mx th,.mx td{padding:9px 4px}
+  .mx td.a{padding-left:0;font-size:14px;width:44%}
+  .mx td.a small{font-size:12.5px}
+  .mx thead th:first-child{padding-left:0;width:44%}
+  .mx td.c{width:11.2%}
+  .mx .long{display:none}.mx .court{display:inline;font-size:11.5px}
+  .ok,.ad{width:22px;height:22px;font-size:12px}
+  .lu{font-size:11.5px}
+}
+.legende{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:14px;font-size:14px;color:var(--muted);align-items:center}
+.legende span{display:inline-flex;gap:8px;align-items:center}
+.compte{font-weight:600;color:var(--ink)}
+
+/* Boutique */
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px}
+.carte{border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.carte h3{margin:0 0 4px;font-size:18px;letter-spacing:-.01em}
+.carte .qui{font-size:14px;color:var(--muted);margin-bottom:10px}
+.carte ul{margin:0;padding-left:18px}.carte li{margin:4px 0}
+.carte.pro{border-color:var(--tag);box-shadow:inset 4px 0 0 var(--tag)}
+
+/* Règles et feuille de route */
+.regles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 32px;margin-top:16px}
+.regle{border-top:1px solid var(--line);padding-top:12px}
+.regle b{display:block;margin-bottom:2px}
+.regle span{color:var(--muted);font-size:15px}
+.rm{counter-reset:e;display:grid;gap:12px;margin-top:18px}
+.etape{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 20px;border:1px solid var(--line);border-radius:14px;padding:16px 20px}
+.prio{align-self:start;justify-self:start;font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.p1{background:var(--tag);color:var(--tagink)}.p2{background:var(--warnsoft);color:var(--warn)}.p3{background:var(--soft);color:var(--muted)}
+.etape h3{margin:0 0 4px;font-size:17px;letter-spacing:-.008em}
+.etape p{margin:0 0 6px;font-size:15px}
+.etape .constat{color:var(--muted)}
+.etape .faire{font-size:15px}
+.etape .faire b{color:var(--green)}
+.note{font-size:14px;color:var(--muted);margin-top:18px}
+footer{border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+
+@media(max-width:760px){.cols,.regles{grid-template-columns:minmax(0,1fr)}.etape{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.role,.mx td.c{transition:none}.role:active{transform:none}}
+@media(prefers-contrast:more){.role{outline:1px solid var(--ink)}.no{color:var(--muted)}}
+</style>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <h1>Chaque action de gestion est réservée à un rôle ; la consultation est ouverte à tous</h1>
+    <p>Tableau des habilitations du logiciel TrustPharma et de la boutique en ligne, relevé dans le code du serveur : c’est lui qui refuse une action non autorisée, l’interface ne fait que masquer les boutons. L’administrateur passe tous les contrôles.</p>
+    <nav class="nav" aria-label="Sections">
+      <a href="#matrice">Matrice des droits</a><a href="#boutique">Boutique en ligne</a><a href="#regles">Règles communes</a><a href="#feuille-de-route">Feuille de route</a>
+    </nav>
+    <div class="meta">État du code au 7 décembre 2026 · 5 rôles internes, 3 profils côté boutique</div>
+  </div>
+</header>
+
+<section class="band" id="matrice">
+  <div class="wrap">
+    <h2>Qui peut faire quoi dans le logiciel de gestion</h2>
+    <p class="aide">Choisissez un rôle pour voir ses actions. Un utilisateur peut cumuler plusieurs rôles : ses droits s’additionnent.</p>
+    <div class="roles" id="roles" role="group" aria-label="Mettre un rôle en évidence"></div>
+    <div class="scroll"><table class="mx" id="mx"></table></div>
+    <div class="legende">
+      <span><i class="ok" aria-hidden="true">✓</i> agit</span>
+      <span><i class="ad" aria-hidden="true">A</i> par héritage administrateur</span>
+      <span><i class="no" aria-hidden="true">—</i> lecture seule</span>
+      <span id="compte" class="compte" aria-live="polite"></span>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="boutique" style="background:var(--soft)">
+  <div class="wrap">
+    <h2>Côté boutique en ligne</h2>
+    <p>Les clients n’ont aucun accès au logiciel de gestion, et une session du logiciel n’ouvre pas la boutique. Chaque commande devient une vente « En ligne » en brouillon, signée par un compte technique désactivé, qu’un vendeur confirme.</p>
+    <div class="cols" id="cartes"></div>
+  </div>
+</section>
+
+<section class="band" id="regles">
+  <div class="wrap">
+    <h2>Règles qui s’appliquent quel que soit le rôle</h2>
+    <p>Ces contrôles ne dépendent pas de qui agit : même l’administrateur ne peut pas les contourner.</p>
+    <div class="regles" id="liste-regles"></div>
+  </div>
+</section>
+
+<section class="band" id="feuille-de-route" style="background:var(--soft)">
+  <div class="wrap">
+    <h2>Feuille de route : ce qu’il faudrait faire évoluer</h2>
+    <p>Propositions classées par priorité, à partir des écarts relevés dans le code. Rien de ceci n’est encore développé.</p>
+    <div class="rm" id="rm"></div>
+    <p class="note">Priorité 1 : risque de fuite ou de fraude. Priorité 2 : contrôle interne. Priorité 3 : confort d’exploitation.</p>
+  </div>
+</section>
+
+<footer class="band"><div class="wrap">Source : contrôles <em>requireRole</em> des routes du serveur (server/src/routes) et règles métier des services. À mettre à jour à chaque changement de droits.</div></footer>
+
+<script>
+{
+const ROLES = [
+  ['ADM', 'Administrateur', 'Admin'], ['ACH', 'Responsable achats', 'Achats'], ['MAG', 'Magasinier', 'Magasin'], ['VEN', 'Vendeur', 'Vente'], ['RES', 'Responsable', 'Resp.'],
+];
+const GROUPES = [
+  ['Administration', [
+    ['Créer les comptes, attribuer les rôles, désactiver un utilisateur', '', ['ADM']],
+    ['Modifier les paramètres', 'Devise, TVA, seuil d’alerte de péremption', ['ADM']],
+    ['Gérer catégories, formes et entrepôts', 'Un entrepôt qui contient du stock ne peut pas être désactivé', ['ADM']],
+    ['Consulter le journal d’audit', '', ['RES']],
+  ]],
+  ['Référentiels et achats', [
+    ['Créer et modifier les produits, y compris leur image', 'Le code produit est calculé puis figé', ['ACH']],
+    ['Gérer laboratoires et fournisseurs, associer produit et fournisseur', 'Avec prix de référence', ['ACH']],
+    ['Créer et modifier un bon de commande', '', ['ACH']],
+    ['Valider ou annuler un bon de commande', 'Annulation avec motif tracé', ['ACH', 'RES']],
+  ]],
+  ['Stock', [
+    ['Enregistrer une réception', 'Crée les lots, contrôle la température de l’emplacement', ['MAG']],
+    ['Créer et modifier les emplacements', '', ['MAG']],
+    ['Changer le statut d’un lot', 'Quarantaine, blocage, rappel, remise en vente', ['MAG', 'RES']],
+    ['Ajuster, détruire ou transférer un lot', 'Motif obligatoire', ['MAG']],
+  ]],
+  ['Ventes et encaissements', [
+    ['Créer et modifier les clients, vérifier l’agrément des officines', 'Un agrément déclaré en ligne reste « à vérifier » jusqu’à ce qu’un vendeur coche la case ; tracé au journal', ['VEN']],
+    ['Créer, modifier, valider et facturer une vente', 'Y compris confirmer une commande en ligne', ['VEN']],
+    ['Annuler une vente', 'Motif tracé', ['VEN', 'RES']],
+    ['Enregistrer un paiement', 'Total ou partiel', ['VEN']],
+  ]],
+  ['Consultation', [
+    ['Tout consulter', 'Tableau de bord, produits, lots, mouvements, achats, réceptions, ventes, clients, paiements, factures, étiquettes, recherche par code', ['ADM', 'ACH', 'MAG', 'VEN', 'RES'], true],
+    ['Voir la pastille des commandes en ligne à confirmer', '', ['ADM', 'ACH', 'MAG', 'VEN', 'RES'], true],
+  ]],
+];
+const CARTES = [
+  ['Visiteur', 'Sans compte', ['Consulter le catalogue : prix de vente et disponibilité, jamais le coût d’achat', 'Rechercher, filtrer, remplir un panier', 'Créer un compte particulier ou professionnel'], ''],
+  ['Client', 'Particulier, ou professionnel sans agrément', ['Passer commande dans la limite du stock', 'Produits sur ordonnance : référence de l’ordonnance et prescripteur obligatoires', 'Suivre ses commandes et télécharger ses factures', 'Annuler tant que la commande n’est pas confirmée', 'Déclarer un paiement Mobile Money ou virement', 'Voir uniquement ses propres commandes'], ''],
+  ['Officine agréée', 'Professionnel dont un vendeur a vérifié l’agrément', ['Tout ce que fait un client', 'Commander les stupéfiants et psychotropes', 'Pas de référence d’ordonnance exigée', 'Un numéro saisi à l’inscription n’ouvre rien tant qu’il n’est pas vérifié'], 'pro'],
+];
+const REGLES = [
+  ['L’administrateur hérite de tous les rôles', 'Le serveur lui ouvre chaque action ; celles qui sont tracées (annulations, statuts de lot, agréments…) le sont sous son nom.'],
+  ['Stupéfiants et psychotropes', 'Vendus uniquement à un client professionnel dont l’agrément a été vérifié par l’équipe.'],
+  ['Médicaments sur ordonnance', 'Référence d’ordonnance et prescripteur exigés pour un client non professionnel.'],
+  ['Prélèvement FEFO', 'Chaque vente sort d’abord les lots qui périment en premier ; impossible de choisir un autre lot.'],
+  ['Lot rappelé ou périmé', 'Un lot rappelé ne revient jamais en vente ; un lot périmé peut seulement être détruit.'],
+  ['Chaîne du froid', 'Un produit 2–8 °C ne peut être rangé que dans un emplacement à température contrôlée.'],
+  ['Motif obligatoire', 'Annulations, ajustements, destructions et changements de statut demandent un motif, conservé dans le journal.'],
+  ['Compte technique de la boutique', 'Désactivé, invisible dans la liste des utilisateurs et non modifiable : il ne sert qu’à signer les commandes en ligne.'],
+];
+const ROADMAP = [
+  ['p1', 'Priorité 1', 'Restreindre la lecture des données financières', 'Tous les rôles voient le chiffre d’affaires, la valeur du stock au coût d’achat et les prix d’achat fournisseurs ; un magasinier n’en a pas besoin.', 'Réserver tableau de bord financier, coûts et prix d’achat aux rôles Responsable, Responsable achats et Administrateur.'],
+  ['p1', 'Priorité 1', 'Séparer la vente de l’encaissement', 'Un même vendeur crée la vente, la valide et enregistre le paiement : rien n’empêche d’encaisser une vente que l’on a soi-même facturée.', 'Créer un rôle Caissier pour les paiements, ou exiger la validation d’un Responsable au-delà d’un montant.'],
+  ['p1', 'Priorité 1', 'Prévoir au moins deux administrateurs', 'Un seul compte détient tous les droits : s’il est perdu, personne ne peut plus gérer les comptes ; s’il est compromis, tout est ouvert.', 'Deux comptes nominatifs, mots de passe forts, et journal des connexions consultable par le Responsable.'],
+  ['p2', 'Priorité 2', 'Annuler ou rembourser un paiement', 'Aucune action ne permet de corriger un paiement saisi par erreur.', 'Ajouter une annulation de paiement avec motif, réservée au Responsable.'],
+  ['p2', 'Priorité 2', 'Limiter la pastille des commandes en ligne aux équipes concernées', 'Elle est visible de tous les rôles, alors que seuls les vendeurs confirment.', 'Ne l’afficher qu’aux rôles Vendeur et Responsable.'],
+  ['p2', 'Priorité 2', 'Contrôler la vérification de l’agrément professionnel', 'Un vendeur reconnaît seul l’agrément qui ouvre l’accès aux stupéfiants ; c’est tracé au journal, mais sans second regard ni justificatif archivé.', 'Réserver la vérification au Responsable, joindre le justificatif scanné, et signaler les agréments à vérifier par une pastille.'],
+  ['p3', 'Priorité 3', 'Déléguer les référentiels de structure', 'Catégories, formes et entrepôts ne sont modifiables que par l’administrateur.', 'Ouvrir catégories et formes au Responsable achats, entrepôts au Magasinier.'],
+  ['p3', 'Priorité 3', 'Exporter le journal d’audit', 'Le journal se consulte à l’écran seulement.', 'Export CSV filtré par période, utilisateur et type d’action pour les contrôles qualité.'],
+];
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const mx = document.getElementById('mx');
+const cellule = (code, roles, lecture) => {
+  if (lecture) return '<span class="lu">lecture</span>';
+  if (roles.includes(code)) return '<i class="ok" aria-label="oui">✓</i>';
+  if (code === 'ADM') return '<i class="ad" aria-label="oui, par héritage">A</i>';
+  return '<i class="no" aria-label="non">—</i>';
+};
+mx.innerHTML = '<thead><tr><th scope="col">Action</th>' + ROLES.map(([c, l, court]) => `<th scope="col" class="c" data-r="${c}" title="${esc(l)}"><span class="long">${esc(l)}</span><span class="court" aria-hidden="true">${esc(court)}</span></th>`).join('') + '</tr></thead><tbody>' +
+  GROUPES.map(([g, actions]) => `<tr class="grp"><td colspan="${ROLES.length + 1}">${esc(g)}</td></tr>` + actions.map(([a, d, r, lecture]) =>
+    `<tr data-roles="${lecture ? ROLES.map((x) => x[0]).join(' ') : ['ADM', ...r].join(' ')}"><td class="a">${esc(a)}${d ? `<small>${esc(d)}</small>` : ''}</td>` +
+    ROLES.map(([c]) => `<td class="c" data-r="${c}">${cellule(c, r, lecture)}</td>`).join('') + '</tr>').join('')).join('') + '</tbody>';
+
+const boutons = document.getElementById('roles');
+boutons.innerHTML = ROLES.map(([c, l]) => `<button type="button" class="role" data-r="${c}" aria-pressed="false">${esc(l)}</button>`).join('');
+const compte = document.getElementById('compte');
+let actif = null;
+const eclairer = (code) => {
+  actif = actif === code ? null : code;
+  boutons.querySelectorAll('.role').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.r === actif)));
+  mx.classList.toggle('focus', !!actif);
+  mx.querySelectorAll('[data-r]').forEach((el) => el.classList.toggle('on', el.dataset.r === actif));
+  let n = 0;
+  mx.querySelectorAll('tbody tr[data-roles]').forEach((tr) => {
+    const a = !!actif && tr.dataset.roles.split(' ').includes(actif);
+    tr.classList.toggle('sans', !!actif && !a);
+    const ecrit = a && !tr.querySelector('.lu');
+    if (ecrit) n++;
+  });
+  compte.textContent = actif ? `${ROLES.find((r) => r[0] === actif)[1]} : ${n} action${n > 1 ? 's' : ''} de gestion` : '';
+};
+boutons.addEventListener('click', (e) => { const b = e.target.closest('.role'); if (b) eclairer(b.dataset.r); });
+
+document.getElementById('cartes').innerHTML = CARTES.map(([t, q, l, cls]) =>
+  `<article class="carte ${cls}"><h3>${esc(t)}</h3><div class="qui">${esc(q)}</div><ul>${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></article>`).join('');
+document.getElementById('liste-regles').innerHTML = REGLES.map(([t, d]) => `<div class="regle"><b>${esc(t)}</b><span>${esc(d)}</span></div>`).join('');
+document.getElementById('rm').innerHTML = ROADMAP.map(([c, p, t, constat, faire]) =>
+  `<article class="etape"><span class="prio ${c}">${esc(p)}</span><div><h3>${esc(t)}</h3><p class="constat">${esc(constat)}</p><p class="faire"><b>Proposition :</b> ${esc(faire)}</p></div></article>`).join('');
+}
+</script>
+</body>
+</html>

@@ -92,7 +92,7 @@ export function LotDetail() {
           {magasin && l.quantite_disponible > 0 && <Button variante="danger" onClick={() => ouvrir('destruction')}>Détruire</Button>}
         </>} />
 
-      <div className="mb-5 grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      <div className="mb-5 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         {/* L'étiquette, telle qu'elle est collée sur le carton */}
         <div className="lot-tag relative bg-etiquette py-5 pl-10 pr-6 text-etiquette-ink [--notch:18px]">
           <Link to={`/produits/${l.id_produit}`} className="text-[14px] font-medium hover:underline">{l.designation}</Link>
@@ -126,7 +126,7 @@ export function LotDetail() {
         </Panel>
       </div>
 
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-2">
         <Panel titre="Origine" flush>
           {t.receptions.length === 0 ? <Vide>Lot sans réception enregistrée.</Vide> : (
             <TableWrap><table className="table-tp">

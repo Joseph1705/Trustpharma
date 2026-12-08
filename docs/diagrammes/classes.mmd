@@ -1,0 +1,301 @@
+classDiagram
+  direction LR
+
+  class Utilisateur {
+    +String login
+    +String nom
+    +String prenom
+    +String email
+    +Boolean actif
+    +connecter(motDePasse)
+    +peut(roles) Boolean
+  }
+  class Role {
+    +String libelle
+    +String description
+  }
+  class Parametre {
+    +String devise
+    +Decimal taux_tva
+    +int jours_alerte_peremption
+  }
+  class JournalAudit {
+    +DateTime date_action
+    +String action
+    +String entite
+    +Json details
+  }
+
+  class Categorie {
+    +String code_categorie «3 lettres»
+    +String libelle
+    +Boolean actif
+  }
+  class FormePharmaceutique {
+    +String code_forme «2 lettres»
+    +String libelle
+  }
+  class Laboratoire {
+    +String nom
+    +String pays
+  }
+  class Produit {
+    +String code_produit «figé»
+    +String code_gtin
+    +String designation
+    +String dci
+    +int dosage_mg
+    +Boolean sur_ordonnance
+    +Decimal temperature_min
+    +Decimal temperature_max
+    +int seuil_min
+    +Decimal prix_vente
+    +DateTime image_maj
+    +creer() Produit
+    +modifier(champs)
+    +stockUtilisable() int
+    +changerImage(fichier)
+    +retirerImage()
+  }
+  class ProduitImage {
+    +String type_mime «jpeg, png, webp»
+    +Binary contenu
+    +int taille «≤ 2 Mo»
+    +DateTime date_maj
+  }
+  class Fournisseur {
+    +String code_fournisseur «FOU-NOM-NN»
+    +String raison_sociale
+    +String contact
+    +int delai_livraison_jours
+    +creer() Fournisseur
+  }
+  class ProduitFournisseur {
+    +Decimal prix_achat_reference
+    +String reference_fournisseur
+    +int delai_livraison_jours
+  }
+  class Client {
+    +String code_client «CLI-B2B/B2C-NNNN»
+    +TypeClient type_client
+    +String nom
+    +String raison_sociale
+    +String numero_agrement
+    +Boolean compte_actif
+    +String mot_de_passe_hash «compte boutique»
+    +DateTime date_derniere_connexion
+    +creer() Client
+    +inscrire(email, motDePasse)
+    +connecter(email, motDePasse)
+    +changerMotDePasse()
+  }
+
+  class BonCommande {
+    +String reference_bc «ACH-AAAA-NNNN»
+    +Date date_livraison_prevue
+    +StatutBonCommande statut
+    +Decimal montant_total
+    +creer()
+    +modifier()
+    +valider()
+    +annuler(motif)
+  }
+  class LigneBonCommande {
+    +int quantite_commandee
+    +Decimal prix_achat
+    +Decimal remise
+    +Decimal montant_ligne
+    +quantiteRestante() int
+  }
+  class Reception {
+    +String reference_reception
+    +String numero_bl
+    +DateTime date_reception
+    +creer(lignes)
+  }
+  class LigneReception {
+    +int quantite_recue
+    +int quantite_refusee
+    +String motif_refus
+  }
+
+  class Entrepot {
+    +String code_entrepot
+    +String nom
+    +String adresse
+    +Boolean actif
+  }
+  class Emplacement {
+    +String code_emplacement
+    +String zone
+    +Boolean temperature_controlee
+    +Boolean actif
+  }
+  class Lot {
+    +String numero_lot «LOT-AAMM-NNN»
+    +String numero_lot_fabricant
+    +Date date_peremption
+    +int quantite_initiale
+    +int quantite_disponible
+    +int quantite_reservee
+    +Decimal prix_achat_unitaire
+    +StatutLot statut
+    +changerStatut(statut, motif)
+    +ajuster(quantite, motif)
+    +detruire(quantite, motif)
+    +transferer(emplacement)
+    +tracabilite()
+  }
+  class MouvementStock {
+    +String reference_mouvement
+    +TypeMouvement type_mouvement
+    +int sens «-1, 0, +1»
+    +int quantite
+    +DateTime date_mouvement
+    +String motif
+  }
+
+  class Vente {
+    +String reference_commande «VEN-AAAA-NNNNN»
+    +Canal canal
+    +StatutVente statut
+    +Decimal montant_total
+    +String reference_ordonnance
+    +String prescripteur
+    +String adresse_livraison
+    +String telephone_livraison
+    +ModePaiementPrevu mode_paiement_prevu
+    +String reference_paiement_client
+    +creer()
+    +modifier()
+    +apercuFefo()
+    +controlesReglementaires()
+    +valider() Facture
+    +annuler(motif)
+    +passerEnLigne(panier) «boutique»
+    +declarerPaiement(mode, reference) «boutique»
+  }
+  class LigneVente {
+    +int quantite
+    +Decimal prix_unitaire
+    +Decimal remise
+    +Decimal montant_ligne
+  }
+  class AffectationLot {
+    +int quantite
+    +DateTime date_affectation
+  }
+  class Facture {
+    +String numero_facture «FAC-AAAA-NNNNN»
+    +Decimal montant_ht
+    +Decimal taux_tva
+    +Decimal montant_ttc
+    +StatutFacture statut
+    +resteAPayer() Decimal
+  }
+  class Paiement {
+    +String reference_paiement «PAY-AAAA-NNNNN»
+    +Decimal montant
+    +ModePaiement mode
+    +String reference_externe
+    +enregistrer()
+  }
+
+  class StatutBonCommande {
+    <<enumeration>>
+    BROUILLON
+    VALIDÉ
+    PARTIELLEMENT_REÇU
+    REÇU
+    ANNULÉ
+  }
+  class StatutLot {
+    <<enumeration>>
+    DISPONIBLE
+    QUARANTAINE
+    BLOQUÉ
+    RAPPELÉ
+    PÉRIMÉ
+    ÉPUISÉ
+  }
+  class StatutVente {
+    <<enumeration>>
+    BROUILLON
+    VALIDÉE
+    PARTIELLEMENT_PAYÉE
+    PAYÉE
+    ANNULÉE
+  }
+  class TypeMouvement {
+    <<enumeration>>
+    ENTRÉE
+    SORTIE
+    AJUSTEMENT
+    RETOUR
+    DESTRUCTION
+    TRANSFERT
+  }
+  class Canal {
+    <<enumeration>>
+    MAGASIN
+    TELEPHONE
+    EMAIL
+    LIVRAISON
+    EN_LIGNE
+  }
+  class ModePaiementPrevu {
+    <<enumeration>>
+    À_LA_LIVRAISON
+    MOBILE_MONEY
+    VIREMENT
+  }
+  class ModePaiement {
+    <<enumeration>>
+    ESPÈCES
+    MOBILE_MONEY
+    VIREMENT
+    CARTE
+    AUTRE
+  }
+
+  Utilisateur "0..*" -- "1..*" Role : possède
+  Utilisateur "0..1" --> "0..*" JournalAudit : trace
+
+  Categorie "1" <-- "0..*" Produit : classé dans
+  FormePharmaceutique "1" <-- "0..*" Produit : forme
+  Laboratoire "0..1" <-- "0..*" Produit : fabriqué par
+  Produit "1" -- "0..*" ProduitFournisseur : est proposé
+  Fournisseur "1" -- "0..*" ProduitFournisseur : propose
+  Produit "1" *-- "0..1" ProduitImage : illustré par
+
+  Fournisseur "1" <-- "0..*" BonCommande : adressé à
+  Utilisateur "1" <-- "0..*" BonCommande : créé / validé par
+  BonCommande "1" *-- "1..*" LigneBonCommande
+  LigneBonCommande "0..*" --> "1" Produit
+  BonCommande "1" <-- "0..*" Reception : reçoit
+  Reception "1" *-- "1..*" LigneReception
+  LigneReception "0..*" --> "1" LigneBonCommande
+  LigneReception "0..*" --> "1" Lot : alimente
+
+  Entrepot "1" *-- "0..*" Emplacement
+  Lot "0..*" --> "0..1" Emplacement : rangé dans
+  Lot "0..*" --> "1" Produit
+  Lot "1" <-- "0..*" MouvementStock : concerne
+  MouvementStock "0..*" --> "1" Utilisateur : signé par
+
+  Client "0..1" <-- "0..*" Vente : achète
+  Utilisateur "1" <-- "0..*" Vente : vendeur
+  Vente "1" *-- "1..*" LigneVente
+  LigneVente "0..*" --> "1" Produit
+  LigneVente "1" *-- "1..*" AffectationLot : prélèvement FEFO
+  AffectationLot "0..*" --> "1" Lot
+  Vente "1" -- "0..1" Facture : génère
+  Facture "1" *-- "0..*" Paiement
+
+  BonCommande ..> StatutBonCommande
+  Lot ..> StatutLot
+  Vente ..> StatutVente
+  MouvementStock ..> TypeMouvement
+  Paiement ..> ModePaiement
+  Vente ..> Canal
+  Vente ..> ModePaiementPrevu
