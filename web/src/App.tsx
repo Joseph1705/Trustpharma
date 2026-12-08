@@ -11,6 +11,8 @@ import { Receptions, ReceptionForm, ReceptionDetail } from './pages/Receptions';
 import { Lots, LotDetail, Mouvements } from './pages/Stock';
 import { Ventes, VenteForm, VenteDetail, Paiements } from './pages/Ventes';
 import { Utilisateurs, Parametres } from './pages/Admin';
+import { Livraisons, Reclamations, ReclamationDetail } from './pages/Livraisons';
+import { Analyse } from './pages/Analyse';
 
 export function App() {
   const { user, chargement } = useAuth();
@@ -41,6 +43,10 @@ export function App() {
         <Route path="ventes/:id/modifier" element={<VenteForm />} />
         <Route path="ventes/:id" element={<VenteDetail />} />
         <Route path="paiements" element={<Paiements />} />
+        <Route path="livraisons" element={<Livraisons />} />
+        <Route path="reclamations" element={<Reclamations />} />
+        <Route path="reclamations/:id" element={<ReclamationDetail />} />
+        <Route path="analyse" element={<Analyse />} />
         <Route path="admin/utilisateurs" element={<Utilisateurs />} />
         <Route path="admin/parametres" element={<Parametres />} />
         <Route path="*" element={<Navigate to="/" replace />} />

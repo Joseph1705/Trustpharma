@@ -5,6 +5,7 @@ import { useApi } from '../lib/hooks';
 import { useCompte } from '../lib/compte';
 import { MODES, STATUTS_CLIENT, cx, date, dateHeure, prix } from '../lib/format';
 import { Champ, Chargement, Erreur } from '../components/ui';
+import { SuiviLivraison, Reclamations } from '../components/ApresVente';
 
 function StatutCommande({ statut }: { statut: string }) {
   const [libelle, ton] = STATUTS_CLIENT[statut] ?? [statut, 'bg-paper text-muted'];
@@ -45,7 +46,10 @@ export function Compte() {
               <Link to={`/compte/commandes/${c.id_commande}`} className="flex flex-wrap items-center gap-x-6 gap-y-2 p-4 transition-colors hover:bg-paper active:bg-officine-soft">
                 <span className="font-mono text-[14.5px] font-semibold">{c.reference_commande}</span>
                 <span className="text-[14.5px] text-muted">{dateHeure(c.date_commande)} · {c.nb_lignes} produit{c.nb_lignes > 1 ? 's' : ''}{c.canal !== 'EN_LIGNE' ? ' · en agence' : ''}</span>
-                <span className="ml-auto"><StatutCommande statut={c.statut} /></span>
+                <span className="ml-auto flex items-center gap-2">
+                  {c.statut_livraison && <span className="text-[13px] text-muted">{({ EN_PRÉPARATION: 'En préparation', EXPÉDIÉE: 'En route', LIVRÉE: 'Livrée', ÉCHEC: 'Livraison à reprogrammer' } as Record<string, string>)[c.statut_livraison]}</span>}
+                  <StatutCommande statut={c.statut} />
+                </span>
                 <span className="w-32 text-right font-semibold tabular-nums">{prix(c.montant_ttc ?? c.montant_total)}</span>
               </Link>
             </li>
@@ -137,12 +141,13 @@ export function Commande() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-6">
         <div className="overflow-x-auto rounded-2xl border border-line">
           <table className="w-full text-[15px]">
             <thead><tr className="border-b border-line text-left text-[13px] text-muted"><th className="p-3 font-medium">Produit</th><th className="p-3 text-right font-medium">Qté</th><th className="p-3 text-right font-medium">Prix</th><th className="p-3 text-right font-medium">Montant</th></tr></thead>
             <tbody>
               {c.lignes.map((l: any) => (
-                <tr key={l.id_produit} className="border-b border-line last:border-0 align-top">
+                <tr key={l.id_ligne ?? l.id_produit} className="border-b border-line last:border-0 align-top">
                   <td className="p-3">
                     <Link to={`/produits/${l.id_produit}`} className="font-medium hover:text-officine">{l.designation}</Link>
                     {l.lots.length > 0 && <div className="mt-0.5 text-[12.5px] text-muted">Lot{l.lots.length > 1 ? 's' : ''} {l.lots.map((x: any) => `${x.numero_lot} (péremption ${date(x.date_peremption)})`).join(', ')}</div>}
@@ -154,6 +159,9 @@ export function Commande() {
               ))}
             </tbody>
           </table>
+        </div>
+        {c.livraison && <SuiviLivraison l={c.livraison} />}
+        <Reclamations commande={c} onChange={async () => setData(await api.get(`/commandes/${c.id_commande}`))} />
         </div>
 
         <aside className="flex h-fit flex-col gap-4">

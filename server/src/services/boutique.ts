@@ -165,7 +165,7 @@ export interface CommandeEnLigneInput {
   note_client?: string | null;
 }
 
-async function idCompteBoutique(db: Db): Promise<number> {
+export async function idCompteBoutique(db: Db): Promise<number> {
   const u = await one(db, 'SELECT id_utilisateur FROM utilisateur WHERE login = $1', [COMPTE_BOUTIQUE]);
   if (!u) throw new Error('Compte technique boutique absent : migration 003 non appliquée');
   return u.id_utilisateur;
@@ -180,12 +180,19 @@ function vueClient(v: any) {
     mode_paiement_prevu: v.mode_paiement_prevu, reference_paiement_client: v.reference_paiement_client,
     reference_ordonnance: v.reference_ordonnance, prescripteur: v.prescripteur,
     lignes: v.lignes.map((l: any) => ({
-      id_produit: l.id_produit, code_produit: l.code_produit, designation: l.designation, quantite: l.quantite,
+      id_ligne: l.id_ligne, id_produit: l.id_produit, code_produit: l.code_produit, designation: l.designation, quantite: l.quantite,
       prix_unitaire: l.prix_unitaire, remise: l.remise, montant_ligne: l.montant_ligne,
       lots: l.lots.map((x: any) => ({ numero_lot: x.numero_lot, date_peremption: x.date_peremption, quantite: x.quantite })),
     })),
     facture: v.facture && { numero_facture: v.facture.numero_facture, date_facture: v.facture.date_facture, montant_ttc: v.facture.montant_ttc, taux_tva: v.facture.taux_tva, statut: v.facture.statut },
     montant_paye: v.montant_paye, reste_a_payer: v.reste_a_payer,
+    livraison: v.livraison && {
+      reference: v.livraison.reference, statut: v.livraison.statut, adresse: v.livraison.adresse, livreur: v.livraison.livreur,
+      code_confirmation: v.livraison.statut === 'LIVRÉE' ? null : v.livraison.code_confirmation,
+      date_expedition: v.livraison.date_expedition, date_livraison: v.livraison.date_livraison, receptionnaire: v.livraison.receptionnaire,
+      evenements: v.livraison.evenements.map((e: any) => ({ statut: e.statut, commentaire: e.commentaire, date: e.date_evenement })),
+    },
+    reclamations: v.reclamations,
   };
 }
 
@@ -234,6 +241,7 @@ export async function passerCommande(db: Db, idClient: number, d: CommandeEnLign
 
 export const mesCommandes = (db: Db, idClient: number) => many(db, `
   SELECT c.id_commande, c.reference_commande, c.date_commande, c.statut, c.canal, c.montant_total, c.mode_paiement_prevu,
+         (SELECT l.statut FROM livraison l WHERE l.id_commande = c.id_commande) AS statut_livraison,
          f.numero_facture, f.montant_ttc,
          (SELECT COUNT(*)::int FROM ligne_commande lc WHERE lc.id_commande = c.id_commande) AS nb_lignes
   FROM commande c LEFT JOIN facture f ON f.id_commande = c.id_commande

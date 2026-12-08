@@ -68,6 +68,13 @@ const STATUTS: Record<string, [string, Ton]> = {
   RETOUR: ['Retour', 'officine'],
   DESTRUCTION: ['Destruction', 'alerte'],
   TRANSFERT: ['Transfert', 'neutre'],
+  EN_PRÉPARATION: ['En préparation', 'neutre'],
+  EXPÉDIÉE: ['Expédiée', 'info'],
+  LIVRÉE: ['Livrée', 'conforme'],
+  ÉCHEC: ['Échec de livraison', 'alerte'],
+  OUVERTE: ['Ouverte', 'vigilance'],
+  ACCEPTÉE: ['Acceptée', 'conforme'],
+  REFUSÉE: ['Refusée', 'neutre'],
 };
 
 export function Statut({ valeur, ton }: { valeur: string; ton?: Ton }) {

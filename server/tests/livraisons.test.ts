@@ -1,0 +1,134 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type pg from 'pg';
+import type { Agent } from 'supertest';
+import { resetDb, creerUtilisateur, agent, agentAnonyme, fin, dansJours } from './helpers.js';
+
+let pool: pg.Pool;
+let achats: Agent, magasin: Agent, vendeur: Agent, responsable: Agent;
+const client = agentAnonyme();
+const autre = agentAnonyme();
+const ids: Record<string, number> = {};
+let idLigne = 0;
+
+beforeAll(async () => {
+  pool = await resetDb();
+  await creerUtilisateur(pool, 'achats', ['RESPONSABLE_ACHATS']);
+  await creerUtilisateur(pool, 'magasin', ['MAGASINIER']);
+  await creerUtilisateur(pool, 'vendeur', ['VENDEUR']);
+  await creerUtilisateur(pool, 'resp', ['RESPONSABLE']);
+  [achats, magasin, vendeur, responsable] = await Promise.all(['achats', 'magasin', 'vendeur', 'resp'].map(agent));
+  const e = await pool.query(`INSERT INTO entrepot (code_entrepot, nom) VALUES ('KIN-01','Central') RETURNING id_entrepot`);
+  const a = await pool.query(`INSERT INTO emplacement (id_entrepot, code_emplacement) VALUES ($1,'A-01') RETURNING id_emplacement`, [e.rows[0].id_entrepot]);
+  const cat = (await pool.query(`SELECT id_categorie FROM categorie WHERE code_categorie = 'ANL'`)).rows[0].id_categorie;
+  const cp = (await pool.query(`SELECT id_forme FROM forme_pharmaceutique WHERE code_forme = 'CP'`)).rows[0].id_forme;
+  const mk = (d: any) => achats.post('/api/produits').send({ id_categorie: cat, id_forme: cp, ...d });
+  ids.para = (await mk({ designation: 'Paracétamol 500 mg', dci: 'Paracétamol', dosage_mg: 500, prix_vente: 2500 })).body.id_produit;
+  ids.ibu = (await mk({ designation: 'Ibuprofène 400 mg', dci: 'Ibuprofène', dosage_mg: 400, prix_vente: 3000 })).body.id_produit;
+  const f = await achats.post('/api/fournisseurs').send({ raison_sociale: 'Pharma Import SARL' });
+  const bc = await achats.post('/api/achats').send({ id_fournisseur: f.body.id_fournisseur, lignes: [
+    { id_produit: ids.para, quantite_commandee: 100, prix_achat: 1000 },
+    { id_produit: ids.ibu, quantite_commandee: 10, prix_achat: 1500 },
+  ] });
+  await achats.post(`/api/achats/${bc.body.id_bc}/valider`);
+  await magasin.post('/api/receptions').send({ id_bc: bc.body.id_bc, lignes: bc.body.lignes.map((l: any) => ({
+    id_ligne_bc: l.id_ligne_bc, quantite_recue: l.quantite_commandee, date_peremption: dansJours(400), id_emplacement: a.rows[0].id_emplacement,
+  })) });
+  await client.post('/api/boutique/compte/inscription').send({
+    type_client: 'B2C', nom: 'Kabila', prenom: 'Rose', email: 'rose@exemple.cd', mot_de_passe: 'secret-123', telephone: '+243810000009',
+  });
+  await autre.post('/api/boutique/compte/inscription').send({
+    type_client: 'B2C', nom: 'Autre', email: 'autre@exemple.cd', mot_de_passe: 'secret-123', telephone: '+243810000010',
+  });
+  const cmd = await client.post('/api/boutique/commandes').send({
+    adresse_livraison: '5 av. Kasa-Vubu, Kinshasa', telephone_livraison: '+243810000009', mode_paiement_prevu: 'À_LA_LIVRAISON',
+    lignes: [{ id_produit: ids.para, quantite: 10 }],
+  });
+  ids.cmd = cmd.body.id_commande;
+  idLigne = cmd.body.lignes[0].id_ligne;
+});
+afterAll(fin);
+
+describe('suivi des livraisons', () => {
+  it('une livraison ne se crée qu’après validation de la vente', async () => {
+    expect((await vendeur.post(`/api/ventes/${ids.cmd}/livraison`).send({})).status).toBe(409);
+    expect((await vendeur.post(`/api/ventes/${ids.cmd}/valider`)).status).toBe(200);
+    expect((await achats.post(`/api/ventes/${ids.cmd}/livraison`).send({})).status).toBe(403);
+    const r = await magasin.post(`/api/ventes/${ids.cmd}/livraison`).send({});
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ statut: 'EN_PRÉPARATION', adresse: '5 av. Kasa-Vubu, Kinshasa' });
+    expect(r.body.reference).toMatch(/^LIV-\d{4}-\d{5}$/);
+    expect(r.body.code_confirmation).toMatch(/^\d{6}$/);
+    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison`).send({})).status).toBe(409);
+  });
+
+  it('le client suit les étapes et voit son code ; le livreur doit saisir ce code', async () => {
+    const vu = await client.get(`/api/boutique/commandes/${ids.cmd}`);
+    expect(vu.body.livraison.statut).toBe('EN_PRÉPARATION');
+    const code = vu.body.livraison.code_confirmation as string;
+    expect(code).toMatch(/^\d{6}$/);
+    // Pas de saut d'étape
+    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'LIVRÉE', code, receptionnaire: 'Rose' })).status).toBe(409);
+    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'EXPÉDIÉE' })).status).toBe(422);
+    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'EXPÉDIÉE', livreur: 'Patrick' })).status).toBe(200);
+    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'ÉCHEC' })).status).toBe(422);
+    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'ÉCHEC', commentaire: 'Client absent' })).status).toBe(200);
+    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'EXPÉDIÉE' })).status).toBe(200);
+    const faux = code === '000000' ? '111111' : '000000';
+    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'LIVRÉE', code: faux, receptionnaire: 'Rose' })).status).toBe(422);
+    const ok = await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'LIVRÉE', code, receptionnaire: 'Rose K.' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.evenements.map((e: any) => e.statut)).toEqual(['EN_PRÉPARATION', 'EXPÉDIÉE', 'ÉCHEC', 'EXPÉDIÉE', 'LIVRÉE']);
+    const fini = await client.get(`/api/boutique/commandes/${ids.cmd}`);
+    expect(fini.body.livraison).toMatchObject({ statut: 'LIVRÉE', receptionnaire: 'Rose K.', code_confirmation: null });
+    expect((await client.get('/api/boutique/commandes')).body[0].statut_livraison).toBe('LIVRÉE');
+  });
+});
+
+describe('réclamations et retours', () => {
+  it('le client ouvre une réclamation sur sa commande, dans la limite des quantités', async () => {
+    const url = `/api/boutique/commandes/${ids.cmd}/reclamations`;
+    expect((await autre.post(url).send({ motif: 'PRODUIT_ENDOMMAGÉ', description: 'x', lignes: [{ id_ligne: idLigne, quantite: 1 }] })).status).toBe(404);
+    expect((await client.post(url).send({ motif: 'AUTRE', description: 'x', lignes: [{ id_ligne: idLigne, quantite: 1 }] })).status).toBe(400);
+    expect((await client.post(url).send({ motif: 'PRODUIT_ENDOMMAGÉ', description: 'Boîtes écrasées', lignes: [{ id_ligne: idLigne, quantite: 11 }] })).status).toBe(422);
+    const r = await client.post(url).send({ motif: 'PRODUIT_ENDOMMAGÉ', description: 'Trois boîtes écrasées', lignes: [{ id_ligne: idLigne, quantite: 3 }] });
+    expect(r.status).toBe(201);
+    expect(r.body.reference).toMatch(/^RCL-\d{4}-\d{4}$/);
+    expect(r.body.statut).toBe('OUVERTE');
+    ids.rcl = r.body.id_reclamation;
+    // 3 déjà réclamées : il en reste 7
+    expect((await client.post(url).send({ motif: 'ERREUR_PRÉPARATION', description: 'y', lignes: [{ id_ligne: idLigne, quantite: 8 }] })).status).toBe(422);
+  });
+
+  it('seul un responsable décide ; l’acceptation crée un avoir et ne remet rien en vente', async () => {
+    const stockAvant = (await pool.query('SELECT SUM(quantite_disponible)::int AS q FROM lot WHERE id_produit = $1', [ids.para])).rows[0].q;
+    expect((await vendeur.post(`/api/reclamations/${ids.rcl}/traiter`).send({ decision: 'ACCEPTÉE', reponse: 'ok' })).status).toBe(403);
+    const r = await responsable.post(`/api/reclamations/${ids.rcl}/traiter`).send({ decision: 'ACCEPTÉE', reponse: 'Avoir émis, boîtes mises en quarantaine' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ statut: 'ACCEPTÉE', montant_avoir: 7500 });
+    expect(r.body.reference_avoir).toMatch(/^AVR-\d{4}-\d{5}$/);
+    expect(r.body.lignes[0].lots).toHaveLength(1);
+    expect((await responsable.post(`/api/reclamations/${ids.rcl}/traiter`).send({ decision: 'REFUSÉE', reponse: 'non' })).status).toBe(409);
+    const stockApres = (await pool.query('SELECT SUM(quantite_disponible)::int AS q FROM lot WHERE id_produit = $1', [ids.para])).rows[0].q;
+    expect(stockApres).toBe(stockAvant);
+    const mes = await client.get('/api/boutique/reclamations');
+    expect(mes.body[0]).toMatchObject({ statut: 'ACCEPTÉE', montant_avoir: 7500 });
+    const j = await pool.query(`SELECT action FROM journal_audit WHERE entite = 'reclamation' ORDER BY id_journal`);
+    expect(j.rows.map((x) => x.action)).toEqual(['RECLAMATION_OUVERTE', 'RECLAMATION_ACCEPTEE']);
+  });
+});
+
+describe('analyse des stocks', () => {
+  it('calcule ABC, rotation, couverture et quantité économique à partir des ventes', async () => {
+    expect((await vendeur.get('/api/analyse/stock')).status).toBe(403);
+    const r = await responsable.get('/api/analyse/stock');
+    expect(r.status).toBe(200);
+    const para = r.body.produits.find((p: any) => p.id_produit === ids.para);
+    expect(para).toMatchObject({ qte_vendue: 10, ca: 25000, cout_ventes: 10000, stock_disponible: 90, classe: 'A' });
+    // Wilson : √(2 × 10 × 10 000 ÷ (0,2 × 1 000)) = √1 000 ≈ 32
+    expect(para.quantite_economique).toBe(32);
+    expect(para.rotation).toBeCloseTo(10000 / 90000, 5);
+    const ibu = r.body.produits.find((p: any) => p.id_produit === ids.ibu);
+    expect(ibu).toMatchObject({ qte_vendue: 0, classe: 'C', situation: 'SANS_VENTE' });
+    expect(r.body.synthese).toMatchObject({ ca: 25000, marge: 15000 });
+  });
+});

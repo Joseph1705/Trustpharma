@@ -7,6 +7,7 @@ import { date, dateHeure, montant, nombre } from '../lib/format';
 import {
   Button, Champ, Chargement, Code, Definition, DemandeMotif, Erreur, Filtres, LotTag, Modal, PageHeader, Panel, Pastille, Recherche, Statut, TableWrap, Vide, useToast, cx,
 } from '../components/ui';
+import { PanneauLivraison, MOTIFS } from './Livraisons';
 
 type FiltreVente = '' | 'BROUILLON' | 'VALIDÉE' | 'PARTIELLEMENT_PAYÉE' | 'PAYÉE' | 'ANNULÉE';
 type FiltreCanal = '' | 'EN_LIGNE';
@@ -282,6 +283,21 @@ export function VenteDetail() {
           </div>
           {v.statut === 'BROUILLON' && <p className="mt-3 text-[13px] text-muted">Vérifiez la commande (et l’ordonnance s’il y a lieu), puis « Valider et facturer » : les lots sont prélevés en FEFO et le client voit sa commande confirmée.</p>}
           {v.reference_paiement_client && encaissable && <p className="mt-3 text-[13px] text-vigilance">Le client déclare avoir payé : contrôlez la transaction chez l’opérateur avant d’enregistrer le paiement.</p>}
+        </Panel>
+      )}
+
+      <PanneauLivraison vente={v} onChange={recharger} />
+      {v.reclamations?.length > 0 && (
+        <Panel titre="Réclamations" className="mb-5" flush>
+          <TableWrap><table className="table-tp">
+            <thead><tr><th>Réclamation</th><th>Date</th><th>Motif</th><th>Statut</th><th className="num">Avoir</th></tr></thead>
+            <tbody>{v.reclamations.map((r: any) => (
+              <tr key={r.id_reclamation} className="cliquable" onClick={() => nav(`/reclamations/${r.id_reclamation}`)}>
+                <td><Code>{r.reference}</Code></td><td className="text-muted">{dateHeure(r.date_creation)}</td><td className="text-[13px]">{MOTIFS[r.motif]}</td>
+                <td><Statut valeur={r.statut} /></td><td className="num">{r.montant_avoir != null ? montant(r.montant_avoir) : '—'}</td>
+              </tr>
+            ))}</tbody>
+          </table></TableWrap>
         </Panel>
       )}
 

@@ -5,6 +5,7 @@ import { badRequest, conflict, notFound, unprocessable } from '../errors.js';
 import { montantLigne, somme, toCents, fromCents, ttc } from '../money.js';
 import { journaliser } from '../audit.js';
 import { enregistrerMouvement } from './stock.js';
+import { livraisonDeCommande } from './livraisons.js';
 
 export interface LigneVenteInput { id_produit: number; quantite: number; remise?: number }
 export interface VenteInput {
@@ -234,6 +235,10 @@ export async function detailVente(db: Db, idCommande: number) {
   const paye = somme(c.paiements.filter((p: any) => p.statut === 'VALIDÉ').map((p: any) => p.montant));
   c.montant_paye = paye;
   c.reste_a_payer = c.facture && c.facture.statut !== 'ANNULÉE' ? fromCents(toCents(c.facture.montant_ttc) - toCents(paye)) : 0;
+  c.livraison = await livraisonDeCommande(db, idCommande);
+  c.reclamations = await many(db, `
+    SELECT id_reclamation, reference, motif, statut, reponse, date_creation, reference_avoir, montant_avoir
+    FROM reclamation WHERE id_commande = $1 ORDER BY date_creation`, [idCommande]);
   return c;
 }
 

@@ -7,7 +7,9 @@ import { parse, texte, texteOpt, idParam, montant, dateIso } from '../validate.j
 import * as achats from '../services/achats.js';
 import * as stock from '../services/stock.js';
 import * as ventes from '../services/ventes.js';
+import * as livraisons from '../services/livraisons.js';
 import { tableauDeBord } from '../services/dashboard.js';
+import { analyseStock, HYPOTHESES_DEFAUT } from '../services/analyse.js';
 import { etiquetteLotPdf, factureVentePdf } from '../pdf.js';
 
 export const operationsRouter = Router();
@@ -260,4 +262,40 @@ operationsRouter.post('/paiements', requireRole('VENDEUR'), async (req, res) => 
     reference_externe: texteOpt(100),
   }), req.body);
   res.status(201).json(await tx((c) => ventes.enregistrerPaiement(c, d, uid(req))));
+});
+
+// ---------------------------------------------------------------- Livraisons
+
+operationsRouter.get('/livraisons', async (req, res) => res.json(await livraisons.listeLivraisons(getPool(), statutQ(req.query.statut))));
+operationsRouter.post('/ventes/:id/livraison', requireRole('VENDEUR', 'MAGASINIER'), async (req, res) => {
+  const d = parse(z.object({ adresse: texteOpt(2000), telephone: texteOpt(30) }), req.body ?? {});
+  res.status(201).json(await tx((c) => livraisons.creerLivraison(c, idParam(req.params.id), d, uid(req))));
+});
+operationsRouter.post('/ventes/:id/livraison/statut', requireRole('VENDEUR', 'MAGASINIER'), async (req, res) => {
+  const d = parse(z.object({
+    statut: z.enum(['EXPÉDIÉE', 'LIVRÉE', 'ÉCHEC']),
+    livreur: texteOpt(100), code: texteOpt(10), receptionnaire: texteOpt(100), commentaire: texteOpt(500),
+  }), req.body);
+  res.json(await tx((c) => livraisons.changerStatutLivraison(c, idParam(req.params.id), d, uid(req))));
+});
+
+// ---------------------------------------------------------------- Réclamations et retours
+
+operationsRouter.get('/reclamations', async (req, res) => res.json(await livraisons.listeReclamations(getPool(), statutQ(req.query.statut))));
+operationsRouter.get('/reclamations/:id', async (req, res) => res.json(await livraisons.detailReclamation(getPool(), idParam(req.params.id))));
+// Décision du responsable (séparation des tâches : le vendeur qui a vendu ne décide pas de l'avoir).
+operationsRouter.post('/reclamations/:id/traiter', requireRole('RESPONSABLE'), async (req, res) => {
+  const d = parse(z.object({ decision: z.enum(['ACCEPTÉE', 'REFUSÉE']), reponse: texte(1000) }), req.body);
+  res.json(await tx((c) => livraisons.traiterReclamation(c, idParam(req.params.id), d.decision, d.reponse, uid(req))));
+});
+
+// ---------------------------------------------------------------- Analyse des stocks (ABC, rotation, Wilson)
+
+operationsRouter.get('/analyse/stock', requireRole('RESPONSABLE', 'RESPONSABLE_ACHATS', 'MAGASINIER'), async (req, res) => {
+  const d = parse(z.object({
+    jours: z.coerce.number().int().min(30).max(730).default(HYPOTHESES_DEFAUT.jours),
+    cout_commande: z.coerce.number().min(0).max(1e9).default(HYPOTHESES_DEFAUT.cout_commande),
+    taux_possession: z.coerce.number().gt(0).max(1).default(HYPOTHESES_DEFAUT.taux_possession),
+  }), req.query);
+  res.json(await analyseStock(getPool(), { ...HYPOTHESES_DEFAUT, ...d }));
 });

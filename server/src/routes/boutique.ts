@@ -7,6 +7,7 @@ import { factureVentePdf } from '../pdf.js';
 import { servirImageProduit } from '../services/images.js';
 import { detailVente } from '../services/ventes.js';
 import * as b from '../services/boutique.js';
+import * as liv from '../services/livraisons.js';
 
 /**
  * Routes publiques, montées avant les routes du personnel (qui exigent une session) :
@@ -122,6 +123,22 @@ boutiqueRouter.get('/commandes/:id/facture.pdf', b.requireClient, async (req, re
   if (!v.facture) throw notFound('La facture est émise quand la commande est confirmée');
   const devise = (await one(getPool(), `SELECT valeur FROM parametre WHERE cle = 'devise'`))?.valeur ?? 'CDF';
   await factureVentePdf(res, v, devise);
+});
+
+// ---------------------------------------------------------------- Réclamations du client connecté
+
+boutiqueRouter.get('/reclamations', b.requireClient, async (req, res) => res.json(await liv.reclamationsDuClient(getPool(), req.client!.id)));
+boutiqueRouter.post('/commandes/:id/reclamations', b.requireClient, async (req, res) => {
+  b.limiter(`reclamation|${req.client!.id}`, 10, 60 * 60_000);
+  const d = parse(z.object({
+    motif: z.enum(['ERREUR_PRÉPARATION', 'PRODUIT_ENDOMMAGÉ', 'RAPPEL_LOT']),
+    description: texte(2000),
+    lignes: z.array(z.object({ id_ligne: z.coerce.number().int().positive(), quantite: z.coerce.number().int().min(1) }))
+      .min(1, 'Choisissez au moins un produit').max(60),
+  }), req.body);
+  const idCommande = idParam(req.params.id);
+  const r = await tx(async (c) => liv.ouvrirReclamation(c, req.client!.id, { ...d, id_commande: idCommande }, await b.idCompteBoutique(c)));
+  res.status(201).json(r);
 });
 
 boutiqueRouter.use((_req, res) => res.status(404).json({ erreur: 'Route inconnue' }));

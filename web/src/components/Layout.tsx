@@ -25,6 +25,9 @@ const ICONES = {
   sortie: 'M8 4H4v12h4M12 6l4 4-4 4M16 10H8',
   boutique: 'M3 8l1.5-4h11L17 8M3 8v9h14V8M3 8h14M8 17v-5h4v5',
   enLigne: 'M3 8l1.5-4h11L17 8M3 8v9h14V8M3 8h14M8 17v-5h4v5',
+  livraison: 'M2 5h10v9H2zM12 8h3l3 3v3h-6M5 16.5a1.5 1.5 0 1 0 0-.01M14 16.5a1.5 1.5 0 1 0 0-.01',
+  reclamation: 'M4 4h12v9H9l-4 3v-3H4zM10 6.5v3M10 11.5h.01',
+  analyse: 'M3 17h14M5 14V9M9 14V5M13 14v-3M17 14V7',
 };
 
 const URL_A_CONFIRMER = '/ventes?canal=EN_LIGNE&statut=BROUILLON';
@@ -87,6 +90,7 @@ const SECTIONS: { titre: string; liens: Lien[] }[] = [
       { to: '/produits', label: 'Produits', icone: 'produit' },
       { to: '/lots', label: 'Lots', icone: 'lot' },
       { to: '/mouvements', label: 'Mouvements', icone: 'mouvement' },
+      { to: '/analyse', label: 'Analyse des stocks', icone: 'analyse', roles: ['RESPONSABLE', 'RESPONSABLE_ACHATS', 'MAGASINIER'] },
     ],
   },
   {
@@ -94,6 +98,8 @@ const SECTIONS: { titre: string; liens: Lien[] }[] = [
     liens: [
       { to: '/ventes', label: 'Ventes', icone: 'vente' },
       { to: URL_A_CONFIRMER, label: 'Commandes en ligne', icone: 'enLigne' },
+      { to: '/livraisons', label: 'Livraisons', icone: 'livraison' },
+      { to: '/reclamations', label: 'Réclamations', icone: 'reclamation' },
       { to: '/clients', label: 'Clients', icone: 'client' },
       { to: '/paiements', label: 'Paiements', icone: 'paiement' },
     ],
