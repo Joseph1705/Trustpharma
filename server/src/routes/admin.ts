@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { getPool, one, many, tx } from '../db.js';
-import { COOKIE, ROLES, hashPassword, requireAuth, requireRole, setSessionCookie, signSession, verifyPassword, uid } from '../auth.js';
+import { COOKIE, ROLES, hashPassword, requireAuth, requireRole, setSessionCookie, signSession, verifyPassword, uid, cantonnerLivreur, masquerCouts } from '../auth.js';
 import { HttpError, badRequest, notFound, conflict } from '../errors.js';
 import { parse, texte, texteOpt, idParam } from '../validate.js';
 import { journaliser } from '../audit.js';
@@ -42,7 +42,7 @@ authRouter.get('/me', requireAuth, (req, res) => res.json(req.user));
 // ---------------------------------------------------------------- Utilisateurs (administrateur)
 
 export const adminRouter = Router();
-adminRouter.use(requireAuth);
+adminRouter.use(requireAuth, cantonnerLivreur, masquerCouts);
 
 const utilisateurSchema = z.object({
   login: z.string().trim().regex(/^[a-zA-Z0-9._-]{3,50}$/, '3 à 50 caractères : lettres, chiffres, . _ -'),

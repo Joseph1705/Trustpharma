@@ -11,6 +11,7 @@ import {
 type Etat = 'en_stock' | 'utilisable' | 'alerte' | '';
 
 export function Lots() {
+  const { voitCouts } = useAuth();
   const [sp, setSp] = useSearchParams();
   const [q, setQ] = useState('');
   const etat = (sp.get('etat') ?? (sp.get('statut') ? '' : 'en_stock')) as Etat;
@@ -34,7 +35,7 @@ export function Lots() {
       <Panel flush>
         {!data ? <Chargement /> : data.length === 0 ? <Vide>Aucun lot ne correspond à ces filtres.</Vide> : (
           <TableWrap><table className="table-tp">
-            <thead><tr><th>Lot et péremption</th><th>Produit</th><th>Lot fabricant</th><th>Emplacement</th><th>Statut</th><th className="num">Disponible</th><th className="num">Valeur</th></tr></thead>
+            <thead><tr><th>Lot et péremption</th><th>Produit</th><th>Lot fabricant</th><th>Emplacement</th><th>Statut</th><th className="num">Disponible</th>{voitCouts && <th className="num">Valeur</th>}</tr></thead>
             <tbody>{data.map((l) => (
               <tr key={l.id_lot} className={cx('cliquable', l.quantite_disponible === 0 && 'opacity-55')} onClick={() => nav(`/lots/${l.id_lot}`)}>
                 <td><LotTag numero={l.numero_lot} peremption={l.date_peremption} jours={l.jours_avant_peremption} /></td>
@@ -43,7 +44,7 @@ export function Lots() {
                 <td><Code>{l.code_emplacement ?? '—'}</Code></td>
                 <td><Statut valeur={l.statut} /></td>
                 <td className="num">{nombre(l.quantite_disponible)}</td>
-                <td className="num text-muted">{montant(l.quantite_disponible * l.prix_achat_unitaire)}</td>
+                {voitCouts && <td className="num text-muted">{montant(l.quantite_disponible * l.prix_achat_unitaire)}</td>}
               </tr>))}
             </tbody></table></TableWrap>
         )}
@@ -63,7 +64,7 @@ export function LotDetail() {
   const [quantite, setQuantite] = useState('');
   const [sens, setSens] = useState<'1' | '-1'>('-1');
   const [dest, setDest] = useState('');
-  const { peut } = useAuth();
+  const { peut, voitCouts } = useAuth();
   const toast = useToast();
   if (erreur) return <Erreur message={erreur} />;
   if (!t) return <Chargement />;
@@ -110,7 +111,7 @@ export function LotDetail() {
             <div>
               <div className="text-[13px] text-muted">Disponible</div>
               <div className="text-[30px] font-semibold leading-tight tabular-nums">{nombre(l.quantite_disponible)}</div>
-              <div className="text-[13px] text-muted">sur {nombre(l.quantite_initiale)} reçus · {montant(l.prix_achat_unitaire)} l’unité</div>
+              <div className="text-[13px] text-muted">sur {nombre(l.quantite_initiale)} reçus{voitCouts && ` · ${montant(l.prix_achat_unitaire)} l’unité`}</div>
             </div>
             <div className="flex flex-col items-end gap-1.5">
               <Statut valeur={l.statut} />

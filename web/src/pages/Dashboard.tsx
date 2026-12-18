@@ -54,7 +54,9 @@ export function Dashboard() {
       <section className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-4">
         <Indicateur label="Chiffre d’affaires" valeur={montant(d.kpi.chiffre_affaires)} detail="Ventes validées sur la période" />
         <Indicateur label="Ventes" valeur={nombre(d.kpi.nb_ventes)} detail={`Panier moyen ${montant(d.kpi.panier_moyen)}`} />
-        <Indicateur label="Valeur du stock" valeur={montant(d.stock.valeur_stock)} detail="Au coût d’achat de chaque lot" />
+        {d.stock.valeur_stock !== undefined
+          ? <Indicateur label="Valeur du stock" valeur={montant(d.stock.valeur_stock)} detail="Au coût d’achat de chaque lot" />
+          : <Indicateur label="Lots vendables" valeur={nombre(d.statuts_lots.find((x: any) => x.statut === 'DISPONIBLE')?.nb ?? 0)} detail="Lots disponibles en stock" />}
         <Indicateur label="Unités vendables" valeur={nombre(d.stock.unites_utilisables)} detail={`${d.stock.nb_produits} produits actifs`} />
       </section>
 

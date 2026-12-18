@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { api } from './api';
 import { setDevise } from './format';
 
-export type Role = 'ADMINISTRATEUR' | 'RESPONSABLE_ACHATS' | 'MAGASINIER' | 'VENDEUR' | 'RESPONSABLE';
+export type Role = 'ADMINISTRATEUR' | 'RESPONSABLE_ACHATS' | 'MAGASINIER' | 'LIVREUR' | 'VENDEUR' | 'COMPTABLE' | 'RESPONSABLE';
 export interface Utilisateur { id: number; login: string; nom: string; prenom: string | null; roles: Role[] }
 
 interface AuthCtx {
@@ -11,6 +11,10 @@ interface AuthCtx {
   connecter: (login: string, mdp: string) => Promise<void>;
   deconnecter: () => Promise<void>;
   peut: (...roles: Role[]) => boolean;
+  /** Livreur sans autre rôle : ne voit que ses livraisons. */
+  livreurSeul: boolean;
+  /** Voit les coûts d'achat, la valeur du stock et les marges. */
+  voitCouts: boolean;
   parametres: Record<string, string>;
   rechargerParametres: () => Promise<void>;
 }
@@ -49,7 +53,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
   const peut = (...roles: Role[]) => !!user && (user.roles.includes('ADMINISTRATEUR') || roles.some((r) => user.roles.includes(r)));
 
-  return <Ctx.Provider value={{ user, chargement, connecter, deconnecter, peut, parametres, rechargerParametres }}>{children}</Ctx.Provider>;
+  const livreurSeul = !!user && user.roles.length > 0 && user.roles.every((r) => r === 'LIVREUR');
+  const voitCouts = peut('RESPONSABLE', 'RESPONSABLE_ACHATS', 'COMPTABLE');
+
+  return <Ctx.Provider value={{ user, chargement, connecter, deconnecter, peut, livreurSeul, voitCouts, parametres, rechargerParametres }}>{children}</Ctx.Provider>;
 }
 
 export const useAuth = () => useContext(Ctx);
@@ -58,6 +65,8 @@ export const LIBELLES_ROLES: Record<Role, string> = {
   ADMINISTRATEUR: 'Administrateur',
   RESPONSABLE_ACHATS: 'Responsable achats',
   MAGASINIER: 'Magasinier',
+  LIVREUR: 'Livreur',
   VENDEUR: 'Vendeur',
+  COMPTABLE: 'Comptable',
   RESPONSABLE: 'Responsable',
 };

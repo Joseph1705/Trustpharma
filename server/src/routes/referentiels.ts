@@ -1,15 +1,15 @@
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { getPool, one, many, tx } from '../db.js';
-import { requireAuth, requireRole, uid } from '../auth.js';
+import { requireAuth, requireRole, uid, cantonnerLivreur, masquerCouts } from '../auth.js';
 import { journaliser } from '../audit.js';
 import { notFound, badRequest } from '../errors.js';
 import { parse, texte, texteOpt, idParam, montant } from '../validate.js';
 import { creerClient, creerFournisseur, creerProduit, modifierProduit } from '../services/referentiels.js';
-import { TAILLE_MAX_IMAGE, enregistrerImageProduit, supprimerImageProduit } from '../services/images.js';
+import { TAILLE_MAX_IMAGE, enregistrerImageProduit, supprimerImageProduit, typeImage } from '../services/images.js';
 
 export const referentielsRouter = Router();
-referentielsRouter.use(requireAuth);
+referentielsRouter.use(requireAuth, cantonnerLivreur, masquerCouts);
 
 const GESTION_REF = ['RESPONSABLE_ACHATS'] as const;
 const intOpt = z.coerce.number().int().min(0).optional().nullable();
@@ -204,7 +204,10 @@ referentielsRouter.get('/clients', async (req, res) => {
 
 referentielsRouter.get('/clients/:id', async (req, res) => {
   const id = idParam(req.params.id);
-  const c = await one(getPool(), `SELECT cl.*, COALESCE(cl.raison_sociale, concat_ws(' ', cl.prenom, cl.nom)) AS libelle FROM client cl WHERE id_client = $1`, [id]);
+  const c = await one(getPool(), `SELECT cl.*, COALESCE(cl.raison_sociale, concat_ws(' ', cl.prenom, cl.nom)) AS libelle,
+      j.type_mime AS justificatif_type, j.date_depot AS justificatif_date, concat_ws(' ', v.prenom, v.nom) AS verificateur_agrement
+    FROM client cl LEFT JOIN client_justificatif j USING (id_client) LEFT JOIN utilisateur v ON v.id_utilisateur = cl.id_verificateur_agrement
+    WHERE cl.id_client = $1`, [id]);
   if (!c) throw notFound('Client introuvable');
   c.ventes = await many(getPool(), `SELECT c.id_commande, c.reference_commande, c.date_commande, c.statut, c.montant_total
     FROM commande c WHERE c.id_client = $1 ORDER BY c.date_commande DESC LIMIT 50`, [id]);
@@ -217,23 +220,87 @@ referentielsRouter.post('/clients', requireRole('VENDEUR'), async (req, res) => 
 });
 
 referentielsRouter.put('/clients/:id', requireRole('VENDEUR'), async (req, res) => {
-  const d = parse(clientSchema.omit({ type_client: true }).extend({ compte_actif: z.boolean(), agrement_verifie: z.boolean().optional() }), req.body);
-  // Un numéro saisi ou changé par le vendeur est vérifié par lui ; sinon on garde l'état, sauf décision explicite.
+  const d = parse(clientSchema.omit({ type_client: true }).extend({ compte_actif: z.boolean() }), req.body);
+  // Le vendeur saisit le numéro d'agrément mais ne le reconnaît pas : un numéro nouveau ou changé
+  // repart « à vérifier » jusqu'à la décision d'un responsable (POST /clients/:id/agrement).
   const id = idParam(req.params.id);
   const r = await tx(async (c) => {
     const avant = await one(c, 'SELECT numero_agrement, agrement_verifie FROM client WHERE id_client = $1 FOR UPDATE', [id]);
     if (!avant) throw notFound('Client introuvable');
+    const change = (d.numero_agrement ?? null) !== (avant.numero_agrement ?? null);
     const apres = await one(c, `UPDATE client SET nom=$2, prenom=$3, raison_sociale=$4, email=$5, telephone=$6, adresse=$7,
-      agrement_verifie = CASE WHEN $8::varchar IS DISTINCT FROM numero_agrement THEN COALESCE($10, TRUE) ELSE COALESCE($10, agrement_verifie) END,
-      numero_agrement=$8, compte_actif=$9 WHERE id_client=$1 RETURNING *`,
-    [id, d.nom, d.prenom, d.raison_sociale, d.email ?? null, d.telephone, d.adresse, d.numero_agrement, d.compte_actif, d.agrement_verifie ?? null]);
-    // Traçabilité : qui a reconnu (ou retiré) l'agrément ouvrant l'accès aux stupéfiants
-    const etat = (x: any) => !!x.numero_agrement && x.agrement_verifie;
-    if (etat(avant) !== etat(apres) || (etat(apres) && avant.numero_agrement !== apres.numero_agrement))
-      await journaliser(c, uid(req), etat(apres) ? 'AGREMENT_VERIFIE' : 'AGREMENT_RETIRE', 'client', id, { numero_agrement: apres.numero_agrement });
+      numero_agrement=$8, compte_actif=$9,
+      agrement_verifie = CASE WHEN $10 THEN FALSE ELSE agrement_verifie END,
+      date_verification_agrement = CASE WHEN $10 THEN NULL ELSE date_verification_agrement END,
+      id_verificateur_agrement = CASE WHEN $10 THEN NULL ELSE id_verificateur_agrement END
+      WHERE id_client=$1 RETURNING *`,
+    [id, d.nom, d.prenom, d.raison_sociale, d.email ?? null, d.telephone, d.adresse, d.numero_agrement, d.compte_actif, change]);
+    if (change && avant.numero_agrement && avant.agrement_verifie)
+      await journaliser(c, uid(req), 'AGREMENT_RETIRE', 'client', id, { numero_agrement: avant.numero_agrement, motif: 'Numéro modifié' });
     return apres;
   });
-  if (!r) throw notFound('Client introuvable');
+  res.json(r);
+});
+
+// ---------------------------------------------------------------- Agrément professionnel : justificatif et vérification
+
+const TYPES_JUSTIFICATIF = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
+const typeJustificatif = (b: Buffer) => typeImage(b) ?? (b.length >= 5 && b.toString('ascii', 0, 5) === '%PDF-' ? 'application/pdf' : null);
+
+referentielsRouter.put('/clients/:id/justificatif', requireRole('VENDEUR', 'RESPONSABLE'), corpsImage, async (req, res) => {
+  const id = idParam(req.params.id);
+  const b = req.body;
+  if (!Buffer.isBuffer(b) || b.length === 0) throw badRequest('Envoyez le scan de l’agrément (PDF, JPEG, PNG ou WebP)');
+  const type = typeJustificatif(b);
+  if (!type || !TYPES_JUSTIFICATIF.includes(type)) throw badRequest('Format non reconnu : PDF, JPEG, PNG ou WebP uniquement');
+  const r = await tx(async (c) => {
+    const cl = await one(c, 'SELECT id_client, numero_agrement FROM client WHERE id_client = $1 FOR UPDATE', [id]);
+    if (!cl) throw notFound('Client introuvable');
+    if (!cl.numero_agrement) throw badRequest('Saisissez d’abord le numéro d’agrément du client');
+    await c.query(`INSERT INTO client_justificatif (id_client, type_mime, contenu, taille, id_depose_par) VALUES ($1,$2,$3,$4,$5)
+      ON CONFLICT (id_client) DO UPDATE SET type_mime = EXCLUDED.type_mime, contenu = EXCLUDED.contenu, taille = EXCLUDED.taille,
+        date_depot = NOW(), id_depose_par = EXCLUDED.id_depose_par`, [id, type, b, b.length, uid(req)]);
+    await journaliser(c, uid(req), 'JUSTIFICATIF_AGREMENT_DEPOSE', 'client', id, { type, taille: b.length });
+    return { ok: true, type_mime: type, taille: b.length };
+  });
+  res.json(r);
+});
+
+referentielsRouter.get('/clients/:id/justificatif', requireRole('VENDEUR', 'RESPONSABLE'), async (req, res) => {
+  const j = await one(getPool(), 'SELECT type_mime, contenu FROM client_justificatif WHERE id_client = $1', [idParam(req.params.id)]);
+  if (!j) throw notFound('Aucun justificatif déposé pour ce client');
+  res.setHeader('Content-Type', j.type_mime);
+  res.setHeader('Cache-Control', 'private, no-store');
+  // Les images n'ont besoin de rien ; le lecteur PDF du navigateur doit pouvoir s'afficher.
+  if (j.type_mime !== 'application/pdf') res.setHeader('Content-Security-Policy', "default-src 'none'");
+  res.setHeader('Content-Disposition', `inline; filename="justificatif-agrement-${idParam(req.params.id)}${j.type_mime === 'application/pdf' ? '.pdf' : ''}"`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.end(j.contenu);
+});
+
+// Seul un responsable reconnaît l'agrément qui ouvre l'accès aux stupéfiants, et seulement sur justificatif.
+referentielsRouter.post('/clients/:id/agrement', requireRole('RESPONSABLE'), async (req, res) => {
+  const d = parse(z.object({ verifie: z.boolean(), motif: texteOpt(500) }), req.body);
+  const id = idParam(req.params.id);
+  const r = await tx(async (c) => {
+    const cl = await one(c, `SELECT cl.id_client, cl.numero_agrement, cl.agrement_verifie,
+        EXISTS (SELECT 1 FROM client_justificatif j WHERE j.id_client = cl.id_client) AS a_justificatif
+      FROM client cl WHERE cl.id_client = $1 FOR UPDATE`, [id]);
+    if (!cl) throw notFound('Client introuvable');
+    if (!cl.numero_agrement) throw badRequest('Ce client n’a pas de numéro d’agrément');
+    if (d.verifie) {
+      if (!cl.a_justificatif) throw badRequest('Joignez le scan de l’agrément avant de le vérifier');
+      await c.query(`UPDATE client SET agrement_verifie = TRUE, date_verification_agrement = NOW(), id_verificateur_agrement = $2
+        WHERE id_client = $1`, [id, uid(req)]);
+      await journaliser(c, uid(req), 'AGREMENT_VERIFIE', 'client', id, { numero_agrement: cl.numero_agrement });
+    } else {
+      if (!d.motif) throw badRequest('Indiquez pourquoi l’agrément est refusé ou retiré');
+      await c.query(`UPDATE client SET agrement_verifie = FALSE, date_verification_agrement = NULL, id_verificateur_agrement = NULL
+        WHERE id_client = $1`, [id]);
+      await journaliser(c, uid(req), 'AGREMENT_RETIRE', 'client', id, { numero_agrement: cl.numero_agrement, motif: d.motif });
+    }
+    return one(c, 'SELECT * FROM client WHERE id_client = $1', [id]);
+  });
   res.json(r);
 });
 

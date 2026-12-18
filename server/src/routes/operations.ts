@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { getPool, one, many, tx } from '../db.js';
-import { requireAuth, requireRole, uid } from '../auth.js';
+import { requireAuth, requireRole, uid, cantonnerLivreur, masquerCouts, livreurSeul } from '../auth.js';
 import { notFound, unprocessable } from '../errors.js';
 import { parse, texte, texteOpt, idParam, montant, dateIso } from '../validate.js';
 import * as achats from '../services/achats.js';
@@ -13,7 +13,7 @@ import { analyseStock, HYPOTHESES_DEFAUT } from '../services/analyse.js';
 import { etiquetteLotPdf, factureVentePdf } from '../pdf.js';
 
 export const operationsRouter = Router();
-operationsRouter.use(requireAuth);
+operationsRouter.use(requireAuth, cantonnerLivreur, masquerCouts);
 
 const qte = z.coerce.number().int().positive();
 const motif = texte(500);
@@ -203,8 +203,18 @@ operationsRouter.get('/ventes', async (req, res) => {
       AND ($3::text IS NULL OR c.canal = $3)
     ORDER BY c.date_commande DESC, c.id_commande DESC LIMIT 300`, [recherche(req.query.q), statutQ(req.query.statut), statutQ(req.query.canal)]));
 });
-/** Pastille du back office : commandes passées sur la boutique en ligne et pas encore confirmées. */
-operationsRouter.get('/notifications', async (_req, res) => {
+/**
+ * Pastilles du back office, chacune pour le rôle qui peut agir :
+ * commandes en ligne à confirmer (vendeur, responsable), agréments à vérifier (responsable).
+ */
+operationsRouter.get('/notifications', async (req, res) => {
+  const r0 = req.user!.roles;
+  const pour = (...roles: string[]) => r0.includes('ADMINISTRATEUR') || roles.some((x) => r0.includes(x as any));
+  const agrements = pour('RESPONSABLE')
+    ? await one<{ a_verifier: number }>(getPool(), `SELECT COUNT(*)::int AS a_verifier FROM client
+        WHERE numero_agrement IS NOT NULL AND NOT agrement_verifie AND compte_actif`)
+    : null;
+  if (!pour('VENDEUR', 'RESPONSABLE')) return res.json({ commandes_en_ligne: null, agrements });
   const r = await one<{ a_confirmer: number; derniere: any }>(getPool(), `
     SELECT COUNT(*)::int AS a_confirmer,
            (SELECT json_build_object('id_commande', c2.id_commande, 'reference_commande', c2.reference_commande, 'date_commande', c2.date_commande,
@@ -213,7 +223,7 @@ operationsRouter.get('/notifications', async (_req, res) => {
              WHERE c2.canal = 'EN_LIGNE' AND c2.statut = 'BROUILLON'
              ORDER BY c2.id_commande DESC LIMIT 1) AS derniere
     FROM commande c WHERE c.canal = 'EN_LIGNE' AND c.statut = 'BROUILLON'`);
-  res.json({ commandes_en_ligne: r });
+  res.json({ commandes_en_ligne: r, agrements });
 });
 operationsRouter.get('/ventes/fefo', async (req, res) => {
   const d = parse(z.object({ produit: z.coerce.number().int().positive(), quantite: qte }), req.query);
@@ -254,7 +264,8 @@ operationsRouter.get('/paiements', async (req, res) => {
       AND ($2::text IS NULL OR p.reference_paiement ILIKE $2 OR f.numero_facture ILIKE $2 OR c.reference_commande ILIKE $2 OR p.reference_externe ILIKE $2)
     ORDER BY p.date_paiement DESC LIMIT 300`, [statutQ(req.query.mode), recherche(req.query.q)]));
 });
-operationsRouter.post('/paiements', requireRole('VENDEUR'), async (req, res) => {
+// Séparation des tâches : le vendeur vend, le comptable encaisse après contrôle (Mobile Money, virement…).
+operationsRouter.post('/paiements', requireRole('COMPTABLE'), async (req, res) => {
   const d = parse(z.object({
     id_facture: z.coerce.number().int().positive(),
     montant: montant.refine((v) => v > 0, 'doit être positif'),
@@ -263,20 +274,40 @@ operationsRouter.post('/paiements', requireRole('VENDEUR'), async (req, res) => 
   }), req.body);
   res.status(201).json(await tx((c) => ventes.enregistrerPaiement(c, d, uid(req))));
 });
+// Correction d'un paiement saisi par erreur : réservée au responsable, motif obligatoire, tracée.
+operationsRouter.post('/paiements/:id/annuler', requireRole('RESPONSABLE'), async (req, res) => {
+  const d = parse(z.object({ motif }), req.body);
+  res.json(await tx((c) => ventes.annulerPaiement(c, idParam(req.params.id), d.motif, uid(req))));
+});
 
 // ---------------------------------------------------------------- Livraisons
 
-operationsRouter.get('/livraisons', async (req, res) => res.json(await livraisons.listeLivraisons(getPool(), statutQ(req.query.statut))));
-operationsRouter.post('/ventes/:id/livraison', requireRole('VENDEUR', 'MAGASINIER'), async (req, res) => {
+// Un livreur ne voit que les livraisons qui lui sont confiées.
+operationsRouter.get('/livraisons', async (req, res) =>
+  res.json(await livraisons.listeLivraisons(getPool(), statutQ(req.query.statut), livreurSeul(req.user) ? uid(req) : null)));
+/** Comptes livreurs actifs, pour choisir à qui confier un colis. */
+operationsRouter.get('/livreurs', requireRole('MAGASINIER'), async (_req, res) => {
+  res.json(await many(getPool(), `
+    SELECT u.id_utilisateur, u.login, u.nom, u.prenom, u.telephone FROM utilisateur u
+    WHERE u.actif AND EXISTS (SELECT 1 FROM utilisateur_role ur JOIN role r USING (id_role) WHERE ur.id_utilisateur = u.id_utilisateur AND r.libelle = 'LIVREUR')
+    ORDER BY u.nom, u.prenom`));
+});
+operationsRouter.post('/ventes/:id/livraison', requireRole('MAGASINIER'), async (req, res) => {
   const d = parse(z.object({ adresse: texteOpt(2000), telephone: texteOpt(30) }), req.body ?? {});
   res.status(201).json(await tx((c) => livraisons.creerLivraison(c, idParam(req.params.id), d, uid(req))));
 });
-operationsRouter.post('/ventes/:id/livraison/statut', requireRole('VENDEUR', 'MAGASINIER'), async (req, res) => {
+// Le magasinier expédie ; seul le livreur à qui le colis est confié confirme la remise ou l'échec (contrôlé dans le service).
+operationsRouter.post('/ventes/:id/livraison/statut', requireRole('MAGASINIER', 'LIVREUR'), async (req, res) => {
   const d = parse(z.object({
     statut: z.enum(['EXPÉDIÉE', 'LIVRÉE', 'ÉCHEC']),
-    livreur: texteOpt(100), code: texteOpt(10), receptionnaire: texteOpt(100), commentaire: texteOpt(500),
+    id_livreur: z.coerce.number().int().positive().optional().nullable(),
+    code: texteOpt(10), receptionnaire: texteOpt(100), commentaire: texteOpt(500),
   }), req.body);
-  res.json(await tx((c) => livraisons.changerStatutLivraison(c, idParam(req.params.id), d, uid(req))));
+  const l = await tx((c) => livraisons.changerStatutLivraison(c, idParam(req.params.id), d, req.user!));
+  // Le code n'est connu que du client (et de l'équipe qui le lui rappelle) : jamais renvoyé au livreur.
+  const r = req.user!.roles;
+  if (l && !['ADMINISTRATEUR', 'MAGASINIER', 'VENDEUR'].some((x) => r.includes(x as any))) l.code_confirmation = null;
+  res.json(l);
 });
 
 // ---------------------------------------------------------------- Réclamations et retours

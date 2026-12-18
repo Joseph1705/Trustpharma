@@ -4,7 +4,7 @@ import type { Agent } from 'supertest';
 import { resetDb, creerUtilisateur, agent, agentAnonyme, fin, dansJours } from './helpers.js';
 
 let pool: pg.Pool;
-let achats: Agent, magasin: Agent, vendeur: Agent;
+let achats: Agent, magasin: Agent, vendeur: Agent, compta: Agent, resp: Agent;
 const ids: Record<string, number> = {};
 
 // Plus petit PNG valide (1×1)
@@ -15,7 +15,9 @@ beforeAll(async () => {
   await creerUtilisateur(pool, 'achats', ['RESPONSABLE_ACHATS']);
   await creerUtilisateur(pool, 'magasin', ['MAGASINIER']);
   await creerUtilisateur(pool, 'vendeur', ['VENDEUR']);
-  [achats, magasin, vendeur] = await Promise.all(['achats', 'magasin', 'vendeur'].map(agent));
+  await creerUtilisateur(pool, 'compta', ['COMPTABLE']);
+  await creerUtilisateur(pool, 'resp', ['RESPONSABLE']);
+  [achats, magasin, vendeur, compta, resp] = await Promise.all(['achats', 'magasin', 'vendeur', 'compta', 'resp'].map(agent));
   const e = await pool.query(`INSERT INTO entrepot (code_entrepot, nom) VALUES ('KIN-01','Central') RETURNING id_entrepot`);
   const a = await pool.query(`INSERT INTO emplacement (id_entrepot, code_emplacement) VALUES ($1,'A-01') RETURNING id_emplacement`, [e.rows[0].id_entrepot]);
   const cat = (await pool.query(`SELECT id_categorie FROM categorie WHERE code_categorie = 'ANL'`)).rows[0].id_categorie;
@@ -124,9 +126,10 @@ describe('boutique en ligne', () => {
     // Côté gestion : visible dans les ventes en ligne, validée comme une vente normale
     const liste = await vendeur.get('/api/ventes?canal=EN_LIGNE');
     expect(liste.body.map((v: any) => v.id_commande)).toContain(ids.cmd);
-    // La pastille du back office la compte tant qu'elle n'est pas confirmée
-    const notif = await magasin.get('/api/notifications');
+    // La pastille du back office la compte tant qu'elle n'est pas confirmée, pour ceux qui confirment
+    const notif = await vendeur.get('/api/notifications');
     expect(notif.status).toBe(200);
+    expect((await magasin.get('/api/notifications')).body.commandes_en_ligne).toBeNull();
     expect(notif.body.commandes_en_ligne).toMatchObject({ a_confirmer: 1, derniere: { id_commande: ids.cmd, reference_commande: r.body.reference_commande } });
     expect((await agentAnonyme().get('/api/notifications')).status).toBe(401);
     const val = await vendeur.post(`/api/ventes/${ids.cmd}/valider`);
@@ -139,7 +142,10 @@ describe('boutique en ligne', () => {
     expect(pdf.status).toBe(200);
     expect(pdf.headers['content-type']).toBe('application/pdf');
 
-    const pay = await vendeur.post('/api/paiements').send({ id_facture: val.body.facture.id_facture, montant: 15000, mode: 'MOBILE_MONEY', reference_externe: 'MP2612.1234' });
+    // Le vendeur n'encaisse pas : le comptable enregistre le paiement après contrôle
+    const paiement = { id_facture: val.body.facture.id_facture, montant: 15000, mode: 'MOBILE_MONEY', reference_externe: 'MP2612.1234' };
+    expect((await vendeur.post('/api/paiements').send(paiement)).status).toBe(403);
+    const pay = await compta.post('/api/paiements').send(paiement);
     expect(pay.status).toBe(201);
     const vue = await client.get(`/api/boutique/commandes/${ids.cmd}`);
     expect(vue.body).toMatchObject({ statut: 'PAYÉE', reste_a_payer: 0 });
@@ -165,20 +171,37 @@ describe('boutique en ligne', () => {
     ids.pro = insc.body.id_client;
   });
 
-  it('un agrément déclaré en ligne n’ouvre les stupéfiants qu’après vérification par un vendeur', async () => {
+  it('un agrément n’ouvre les stupéfiants qu’après vérification par un responsable, sur justificatif', async () => {
     // Déclaré par le client lui-même : pas encore reconnu
     expect((await pro.get('/api/boutique/compte')).body).toMatchObject({ numero_agrement: 'AGR-2024-118', agrement_verifie: false, professionnel_agree: false });
     const commande = () => pro.post('/api/boutique/commandes').send({ ...livraison, mode_paiement_prevu: 'VIREMENT', lignes: [{ id_produit: ids.stup, quantite: 2 }] });
     expect((await commande()).status).toBe(422);
+    expect((await resp.get('/api/notifications')).body.agrements).toEqual({ a_verifier: 1 });
+    expect((await vendeur.get('/api/notifications')).body.agrements).toBeNull();
 
-    // Le vendeur contrôle le justificatif et coche « agrément vérifié »
+    // Le vendeur ne peut plus reconnaître l'agrément, ni en modifiant la fiche, ni par la route dédiée
     const fiche = (await vendeur.get(`/api/clients/${ids.pro}`)).body;
     const { nom, prenom, raison_sociale, email, telephone, adresse, numero_agrement } = fiche;
     const v = await vendeur.put(`/api/clients/${ids.pro}`).send({ nom, prenom, raison_sociale, email, telephone, adresse, numero_agrement, compte_actif: true, agrement_verifie: true });
     expect(v.status).toBe(200);
-    expect(v.body.agrement_verifie).toBe(true);
-    const j = await pool.query(`SELECT action FROM journal_audit WHERE entite = 'client' AND id_entite = $1`, [ids.pro]);
-    expect(j.rows.map((x) => x.action)).toContain('AGREMENT_VERIFIE');
+    expect(v.body.agrement_verifie).toBe(false);
+    expect((await vendeur.post(`/api/clients/${ids.pro}/agrement`).send({ verifie: true })).status).toBe(403);
+
+    // Le responsable exige le justificatif ; le vendeur peut le déposer
+    expect((await resp.post(`/api/clients/${ids.pro}/agrement`).send({ verifie: true })).status).toBe(400);
+    const pdf = Buffer.from('%PDF-1.4\n%fictif\n');
+    expect((await vendeur.put(`/api/clients/${ids.pro}/justificatif`).set('Content-Type', 'application/octet-stream').send(Buffer.from('pas un scan'))).status).toBe(400);
+    expect((await vendeur.put(`/api/clients/${ids.pro}/justificatif`).set('Content-Type', 'application/pdf').send(pdf)).status).toBe(200);
+    const scan = await resp.get(`/api/clients/${ids.pro}/justificatif`);
+    expect(scan.status).toBe(200);
+    expect(scan.headers['content-type']).toBe('application/pdf');
+    const ok = await resp.post(`/api/clients/${ids.pro}/agrement`).send({ verifie: true });
+    expect(ok.status).toBe(200);
+    expect(ok.body.agrement_verifie).toBe(true);
+    expect((await resp.get(`/api/clients/${ids.pro}`)).body).toMatchObject({ justificatif_type: 'application/pdf', verificateur_agrement: 'resp' });
+    const j = await pool.query(`SELECT action FROM journal_audit WHERE entite = 'client' AND id_entite = $1 ORDER BY id_journal`, [ids.pro]);
+    expect(j.rows.map((x) => x.action)).toEqual(['INSCRIPTION_BOUTIQUE', 'JUSTIFICATIF_AGREMENT_DEPOSE', 'AGREMENT_VERIFIE']);
+    expect((await resp.get('/api/notifications')).body.agrements).toEqual({ a_verifier: 0 });
 
     // Officine désormais agréée : stupéfiant autorisé sans ordonnance
     expect((await pro.get('/api/boutique/compte')).body.professionnel_agree).toBe(true);

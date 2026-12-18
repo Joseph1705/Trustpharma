@@ -265,5 +265,30 @@ export async function enregistrerPaiement(db: Db, input: PaiementInput, idUtilis
   const solde = toCents(input.montant) === reste;
   await db.query('UPDATE facture SET statut = $2 WHERE id_facture = $1', [f.id_facture, solde ? 'PAYÉE' : 'PARTIELLEMENT_PAYÉE']);
   await db.query('UPDATE commande SET statut = $2 WHERE id_commande = $1', [f.id_commande, solde ? 'PAYÉE' : 'PARTIELLEMENT_PAYÉE']);
+  await journaliser(db, idUtilisateur, 'PAIEMENT_ENREGISTRE', 'commande', f.id_commande,
+    { reference: ref, montant: input.montant, mode: input.mode, reference_externe: input.reference_externe ?? null });
   return p;
+}
+
+/**
+ * Annule un paiement saisi par erreur (responsable seulement) : le paiement reste visible, marqué annulé,
+ * et la facture comme la vente reviennent à l'état que donnent les paiements restants.
+ */
+export async function annulerPaiement(db: Db, idPaiement: number, motif: string, idUtilisateur: number) {
+  const p = await one(db, 'SELECT * FROM paiement WHERE id_paiement = $1 FOR UPDATE', [idPaiement]);
+  if (!p) throw notFound('Paiement introuvable');
+  if (p.statut === 'ANNULÉ') throw conflict('Ce paiement est déjà annulé');
+  const f = await one(db, 'SELECT * FROM facture WHERE id_facture = $1 FOR UPDATE', [p.id_facture]);
+  if (f.statut === 'ANNULÉE') throw conflict('La facture de ce paiement est annulée');
+  await db.query(`UPDATE paiement SET statut = 'ANNULÉ', motif_annulation = $2, date_annulation = NOW(), id_annule_par = $3 WHERE id_paiement = $1`,
+    [idPaiement, motif, idUtilisateur]);
+  const reste = Number((await one(db, `SELECT COALESCE(SUM(montant),0) AS s FROM paiement WHERE id_facture = $1 AND statut = 'VALIDÉ'`, [f.id_facture])).s);
+  const paye = toCents(reste);
+  const statutFacture = paye === 0 ? 'ÉMISE' : paye >= toCents(f.montant_ttc) ? 'PAYÉE' : 'PARTIELLEMENT_PAYÉE';
+  const statutVente = paye === 0 ? 'VALIDÉE' : statutFacture;
+  await db.query('UPDATE facture SET statut = $2 WHERE id_facture = $1', [f.id_facture, statutFacture]);
+  await db.query('UPDATE commande SET statut = $2 WHERE id_commande = $1', [f.id_commande, statutVente]);
+  await journaliser(db, idUtilisateur, 'PAIEMENT_ANNULE', 'commande', f.id_commande,
+    { reference: p.reference_paiement, montant: p.montant, mode: p.mode, motif });
+  return one(db, 'SELECT * FROM paiement WHERE id_paiement = $1', [idPaiement]);
 }

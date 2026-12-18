@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import type { NextFunction, Request, Response } from 'express';
 import { HttpError, forbidden } from './errors.js';
 
-export const ROLES = ['ADMINISTRATEUR', 'RESPONSABLE_ACHATS', 'MAGASINIER', 'VENDEUR', 'RESPONSABLE'] as const;
+export const ROLES = ['ADMINISTRATEUR', 'RESPONSABLE_ACHATS', 'MAGASINIER', 'LIVREUR', 'VENDEUR', 'COMPTABLE', 'RESPONSABLE'] as const;
 export type Role = (typeof ROLES)[number];
 
 export interface Utilisateur {
@@ -76,3 +76,50 @@ export function requireRole(...roles: Role[]) {
 }
 
 export const uid = (req: Request) => req.user!.id;
+
+/** Rôles qui voient les coûts d'achat, la valeur du stock et les marges. */
+const ROLES_FINANCE: Role[] = ['ADMINISTRATEUR', 'RESPONSABLE', 'RESPONSABLE_ACHATS', 'COMPTABLE'];
+export const voitCouts = (u?: Utilisateur) => !!u && u.roles.some((r) => ROLES_FINANCE.includes(r));
+
+/** Un livreur sans autre rôle ne voit que ses livraisons. */
+export const livreurSeul = (u?: Utilisateur) => !!u && u.roles.length > 0 && u.roles.every((r) => r === 'LIVREUR');
+
+// Champs de coût retirés des réponses pour les rôles qui n'en ont pas besoin (magasinier, vendeur, livreur).
+const CHAMPS_COUT = new Set(['prix_achat', 'prix_achat_reference', 'prix_achat_unitaire', 'valeur_stock', 'valeur_perimee',
+  'cout_ventes', 'cout_possession', 'cout_unitaire', 'marge']);
+// Sur les achats et réceptions, tous les montants sont des coûts d'achat.
+const CHAMPS_COUT_ACHATS = new Set([...CHAMPS_COUT, 'montant_total', 'montant_ligne', 'remise']);
+
+function retirer(v: any, champs: Set<string>): any {
+  if (Array.isArray(v)) return v.map((x) => retirer(x, champs));
+  if (v && typeof v === 'object' && !(v instanceof Date) && !Buffer.isBuffer(v)) {
+    const o: any = {};
+    for (const [k, x] of Object.entries(v)) if (!champs.has(k)) o[k] = retirer(x, champs);
+    return o;
+  }
+  return v;
+}
+
+/** À placer après requireAuth : filtre les réponses JSON selon le droit de voir les coûts. */
+export function masquerCouts(req: Request, res: Response, next: NextFunction) {
+  if (voitCouts(req.user) || res.locals.coutsMasques) return next();
+  res.locals.coutsMasques = true;
+  const champs = /^\/(api\/)?(achats|receptions)(\/|$)/.test(req.originalUrl.replace(/\?.*$/, '')) ? CHAMPS_COUT_ACHATS : CHAMPS_COUT;
+  const json = res.json.bind(res);
+  res.json = (corps: any) => json(retirer(corps, champs));
+  next();
+}
+
+/** Chemins (méthode + motif) qu'un livreur sans autre rôle peut appeler. */
+const ROUTES_LIVREUR: [string, RegExp][] = [
+  ['GET', /^\/api\/livraisons\/?$/],
+  ['GET', /^\/api\/parametres\/?$/],
+  ['GET', /^\/api\/notifications\/?$/],
+  ['POST', /^\/api\/ventes\/\d+\/livraison\/statut\/?$/],
+];
+export function cantonnerLivreur(req: Request, _res: Response, next: NextFunction) {
+  if (!livreurSeul(req.user)) return next();
+  const chemin = req.originalUrl.replace(/\?.*$/, '');
+  if (ROUTES_LIVREUR.some(([m, re]) => m === req.method && re.test(chemin))) return next();
+  next(forbidden());
+}

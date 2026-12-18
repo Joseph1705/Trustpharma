@@ -48,15 +48,54 @@ export function Livraisons() {
   );
 }
 
+/**
+ * « Mes livraisons » : la seule page du livreur. Il voit les colis qui lui sont confiés,
+ * confirme la remise avec le code que lui donne le client, ou déclare un échec.
+ */
+export function MesLivraisons() {
+  const [statut, setStatut] = useState<'' | 'LIVRÉE'>('');
+  const { data, erreur, recharger } = useApi<any[]>(`/livraisons${qs({ statut })}`, [statut]);
+  const [action, setAction] = useState<{ l: any; a: 'LIVRÉE' | 'ÉCHEC' } | null>(null);
+  const enCours = data?.filter((l) => l.statut === 'EXPÉDIÉE') ?? [];
+  return (
+    <>
+      <PageHeader titre="Mes livraisons" sousTitre="Demandez au client son code à 6 chiffres : sans lui, la remise ne peut pas être confirmée" />
+      <div className="mb-3"><Filtres<'' | 'LIVRÉE'> valeur={statut} onChange={setStatut} options={[['', 'À livrer'], ['LIVRÉE', 'Livrées']]} /></div>
+      {erreur && <Erreur message={erreur} />}
+      {!data ? <Chargement /> : data.length === 0 ? <Panel><Vide>{statut ? 'Aucune livraison terminée.' : 'Aucun colis ne vous est confié pour le moment.'}</Vide></Panel> : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {data.map((l) => (
+            <Panel key={l.id_livraison} titre={l.client} actions={<Statut valeur={l.statut} />}>
+              <Definition items={[['Livraison', <Code>{l.reference}</Code>], ['Adresse', <span className="whitespace-pre-line">{l.adresse}</span>],
+                ['Téléphone', l.telephone ? <a className="text-officine hover:underline" href={`tel:${l.telephone.replace(/\s/g, '')}`}>{l.telephone}</a> : '—'],
+                ['Colis', `${nombre(l.nb_unites)} unité(s)`], ['Remis le', dateHeure(l.date_expedition)]]} />
+              {l.statut === 'EXPÉDIÉE' && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button variante="primaire" onClick={() => setAction({ l, a: 'LIVRÉE' })}>Confirmer la remise</Button>
+                  <Button variante="danger" onClick={() => setAction({ l, a: 'ÉCHEC' })}>Signaler un échec</Button>
+                </div>
+              )}
+            </Panel>
+          ))}
+        </div>
+      )}
+      {!statut && data && data.length > 0 && enCours.length === 0 && <p className="mt-3 text-[13px] text-muted">Les colis en échec attendent une nouvelle remise par le magasin.</p>}
+      <ActionLivraison action={action?.a ?? null} idCommande={action?.l.id_commande} livraison={action?.l} onClose={() => setAction(null)} onDone={recharger} />
+    </>
+  );
+}
+
 /** Panneau « Livraison » de la fiche vente. */
 export function PanneauLivraison({ vente, onChange }: { vente: any; onChange: () => void }) {
-  const { peut } = useAuth();
+  const { peut, user } = useAuth();
   const toast = useToast();
   const [action, setAction] = useState<null | 'EXPÉDIÉE' | 'LIVRÉE' | 'ÉCHEC'>(null);
   const [envoi, setEnvoi] = useState(false);
   const l = vente.livraison;
   const livrable = ['VALIDÉE', 'PARTIELLEMENT_PAYÉE', 'PAYÉE'].includes(vente.statut);
-  const agir = peut('VENDEUR', 'MAGASINIER');
+  // Le magasinier prépare et confie le colis ; seul le livreur désigné confirme (l'administrateur peut tout faire).
+  const preparer = peut('MAGASINIER');
+  const confirmer = !!l && (user!.roles.includes('ADMINISTRATEUR') || (l.id_livreur == null ? peut('MAGASINIER') : Number(l.id_livreur) === user!.id));
   if (!l && !livrable) return null;
   const creer = async () => {
     setEnvoi(true);
@@ -68,20 +107,21 @@ export function PanneauLivraison({ vente, onChange }: { vente: any; onChange: ()
       {!l ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-[13px] text-muted">Pas encore de livraison. L’adresse est reprise de la commande ou de la fiche client.</p>
-          {agir && <Button variante="primaire" chargement={envoi} onClick={creer}>Préparer la livraison</Button>}
+          {preparer && <Button variante="primaire" chargement={envoi} onClick={creer}>Préparer la livraison</Button>}
         </div>
       ) : (
         <div className="grid gap-5 md:grid-cols-2">
           <div>
             <Definition items={[['Référence', <Code>{l.reference}</Code>], ['Adresse', <span className="whitespace-pre-line">{l.adresse}</span>],
               ['Téléphone', l.telephone], ['Livreur', l.livreur], ['Reçu par', l.receptionnaire]]} />
-            {agir && l.statut !== 'LIVRÉE' && (
+            {l.statut !== 'LIVRÉE' && (preparer || confirmer) && (
               <div className="mt-3 flex flex-wrap gap-2">
-                {['EN_PRÉPARATION', 'ÉCHEC'].includes(l.statut) && <Button variante="primaire" onClick={() => setAction('EXPÉDIÉE')}>{l.statut === 'ÉCHEC' ? 'Nouvelle tentative' : 'Remettre au livreur'}</Button>}
-                {l.statut === 'EXPÉDIÉE' && <Button variante="primaire" onClick={() => setAction('LIVRÉE')}>Confirmer la remise</Button>}
-                {l.statut === 'EXPÉDIÉE' && <Button variante="danger" onClick={() => setAction('ÉCHEC')}>Signaler un échec</Button>}
+                {preparer && ['EN_PRÉPARATION', 'ÉCHEC'].includes(l.statut) && <Button variante="primaire" onClick={() => setAction('EXPÉDIÉE')}>{l.statut === 'ÉCHEC' ? 'Nouvelle tentative' : 'Remettre au livreur'}</Button>}
+                {confirmer && l.statut === 'EXPÉDIÉE' && <Button variante="primaire" onClick={() => setAction('LIVRÉE')}>Confirmer la remise</Button>}
+                {confirmer && l.statut === 'EXPÉDIÉE' && <Button variante="danger" onClick={() => setAction('ÉCHEC')}>Signaler un échec</Button>}
               </div>
             )}
+            {l.statut === 'EXPÉDIÉE' && !confirmer && <p className="mt-3 text-[13px] text-muted">Seul le livreur ({l.livreur}) confirme la remise, avec le code du client.</p>}
           </div>
           <ol className="relative border-l border-line pl-4 text-[13px]">
             {l.evenements.map((e: any, i: number) => (
@@ -95,22 +135,30 @@ export function PanneauLivraison({ vente, onChange }: { vente: any; onChange: ()
           </ol>
         </div>
       )}
-      {l && <ActionLivraison action={action} vente={vente} onClose={() => setAction(null)} onDone={onChange} />}
+      {l && <ActionLivraison action={action} idCommande={vente.id_commande} livraison={l} onClose={() => setAction(null)} onDone={onChange} />}
     </Panel>
   );
 }
 
-function ActionLivraison({ action, vente, onClose, onDone }: { action: null | 'EXPÉDIÉE' | 'LIVRÉE' | 'ÉCHEC'; vente: any; onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ livreur: '', code: '', receptionnaire: '', commentaire: '' });
+function ActionLivraison({ action, idCommande, livraison, onClose, onDone }: {
+  action: null | 'EXPÉDIÉE' | 'LIVRÉE' | 'ÉCHEC'; idCommande?: number; livraison?: any; onClose: () => void; onDone: () => void;
+}) {
+  const [f, setF] = useState({ id_livreur: '', code: '', receptionnaire: '', commentaire: '' });
+  const [livreurs, setLivreurs] = useState<any[] | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const toast = useToast();
-  useEffect(() => { if (action) { setF({ livreur: vente.livraison?.livreur ?? '', code: '', receptionnaire: '', commentaire: '' }); setErreur(null); } }, [action, vente.livraison?.livreur]);
+  useEffect(() => {
+    if (!action) return;
+    setF({ id_livreur: livraison?.id_livreur ? String(livraison.id_livreur) : '', code: '', receptionnaire: '', commentaire: '' });
+    setErreur(null);
+    if (action === 'EXPÉDIÉE') api.get<any[]>('/livreurs').then(setLivreurs).catch((e) => setErreur(e.message));
+  }, [action, livraison?.id_livreur]);
   const titres = { EXPÉDIÉE: 'Remettre au livreur', LIVRÉE: 'Confirmer la remise au client', ÉCHEC: 'Signaler un échec de livraison' };
   const envoyer = async () => {
     setEnvoi(true); setErreur(null);
     try {
-      await api.post(`/ventes/${vente.id_commande}/livraison/statut`, { statut: action, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)) });
+      await api.post(`/ventes/${idCommande}/livraison/statut`, { statut: action, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)) });
       toast('Livraison mise à jour'); onDone(); onClose();
     } catch (e: any) { setErreur(e.message); } finally { setEnvoi(false); }
   };
@@ -119,7 +167,16 @@ function ActionLivraison({ action, vente, onClose, onDone }: { action: null | 'E
     <Modal titre={action ? titres[action] : ''} ouvert={!!action} onClose={onClose}
       pied={<><Button onClick={onClose}>Retour</Button><Button variante={action === 'ÉCHEC' ? 'danger' : 'primaire'} chargement={envoi} onClick={envoyer}>Enregistrer</Button></>}>
       <div className="flex flex-col gap-4">
-        {action === 'EXPÉDIÉE' && <Champ label="Livreur"><input className="field" value={f.livreur} onChange={set('livreur')} autoFocus /></Champ>}
+        {action === 'EXPÉDIÉE' && (
+          <Champ label="Livreur" aide="Lui seul pourra confirmer la remise, avec le code du client.">
+            {livreurs && livreurs.length === 0
+              ? <p className="text-[13px] text-alerte">Aucun compte livreur actif : demandez à l’administrateur d’en créer un.</p>
+              : <select className="field" value={f.id_livreur} onChange={set('id_livreur')} autoFocus>
+                  <option value="">Choisir…</option>
+                  {livreurs?.map((u) => <option key={u.id_utilisateur} value={u.id_utilisateur}>{[u.prenom, u.nom].filter(Boolean).join(' ')}{u.telephone ? ` · ${u.telephone}` : ''}</option>)}
+                </select>}
+          </Champ>
+        )}
         {action === 'LIVRÉE' && <>
           <Champ label="Code de confirmation" aide="Le client le lit dans son compte sur la boutique : c’est la preuve de livraison.">
             <input className="field font-mono text-[18px] tracking-[0.3em]" inputMode="numeric" maxLength={6} value={f.code} onChange={set('code')} autoFocus />

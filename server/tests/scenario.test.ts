@@ -4,7 +4,7 @@ import type { Agent } from 'supertest';
 import { resetDb, creerUtilisateur, agent, fin, dansJours } from './helpers.js';
 
 let pool: pg.Pool;
-let admin: Agent, achats: Agent, magasin: Agent, vendeur: Agent, resp: Agent;
+let admin: Agent, achats: Agent, magasin: Agent, vendeur: Agent, resp: Agent, compta: Agent;
 const ids: Record<string, number> = {};
 const annee = new Date().getUTCFullYear();
 
@@ -15,7 +15,8 @@ beforeAll(async () => {
   await creerUtilisateur(pool, 'magasin', ['MAGASINIER']);
   await creerUtilisateur(pool, 'vendeur', ['VENDEUR']);
   await creerUtilisateur(pool, 'resp', ['RESPONSABLE']);
-  [admin, achats, magasin, vendeur, resp] = await Promise.all(['admin', 'achats', 'magasin', 'vendeur', 'resp'].map(agent));
+  await creerUtilisateur(pool, 'compta', ['COMPTABLE']);
+  [admin, achats, magasin, vendeur, resp, compta] = await Promise.all(['admin', 'achats', 'magasin', 'vendeur', 'resp', 'compta'].map(agent));
   const e = await pool.query(`INSERT INTO entrepot (code_entrepot, nom) VALUES ('KIN-01','Entrepôt central') RETURNING id_entrepot`);
   const a = await pool.query(`INSERT INTO emplacement (id_entrepot, code_emplacement) VALUES ($1,'A-01-01') RETURNING id_emplacement`, [e.rows[0].id_entrepot]);
   const f = await pool.query(`INSERT INTO emplacement (id_entrepot, code_emplacement, temperature_controlee) VALUES ($1,'FROID-01', true) RETURNING id_emplacement`, [e.rows[0].id_entrepot]);
@@ -198,20 +199,62 @@ describe('scénario de validation end-to-end (section 9)', () => {
     expect(sorties.rows[0].n).toBe(2);
   });
 
-  it('10. paiement partiel puis solde ; refuse le trop-perçu', async () => {
+  it('10. paiement partiel puis solde par le comptable ; refuse le trop-perçu', async () => {
     const v = await vendeur.get(`/api/ventes/${ids.vente1}`);
     const idf = v.body.facture.id_facture;
-    const p1 = await vendeur.post('/api/paiements').send({ id_facture: idf, montant: 100000, mode: 'MOBILE_MONEY', reference_externe: 'MP-123' });
+    expect((await vendeur.post('/api/paiements').send({ id_facture: idf, montant: 100000, mode: 'ESPÈCES' })).status).toBe(403);
+    const p1 = await compta.post('/api/paiements').send({ id_facture: idf, montant: 100000, mode: 'MOBILE_MONEY', reference_externe: 'MP-123' });
     expect(p1.status).toBe(201);
     expect(p1.body.reference_paiement).toBe(`PAY-${annee}-00001`);
     expect((await vendeur.get(`/api/ventes/${ids.vente1}`)).body.statut).toBe('PARTIELLEMENT_PAYÉE');
-    const trop = await vendeur.post('/api/paiements').send({ id_facture: idf, montant: 80000, mode: 'ESPÈCES' });
+    const trop = await compta.post('/api/paiements').send({ id_facture: idf, montant: 80000, mode: 'ESPÈCES' });
     expect(trop.status).toBe(422);
-    const p2 = await vendeur.post('/api/paiements').send({ id_facture: idf, montant: 74000, mode: 'ESPÈCES' });
+    const p2 = await compta.post('/api/paiements').send({ id_facture: idf, montant: 74000, mode: 'ESPÈCES' });
     expect(p2.status).toBe(201);
     const fin = await vendeur.get(`/api/ventes/${ids.vente1}`);
     expect(fin.body.statut).toBe('PAYÉE');
     expect(fin.body.reste_a_payer).toBe(0);
+    ids.p2 = p2.body.id_paiement;
+  });
+
+  it('10 bis. seul un responsable annule un paiement, avec motif ; la vente redevient partiellement payée', async () => {
+    expect((await compta.post(`/api/paiements/${ids.p2}/annuler`).send({ motif: 'Erreur' })).status).toBe(403);
+    expect((await vendeur.post(`/api/paiements/${ids.p2}/annuler`).send({ motif: 'Erreur' })).status).toBe(403);
+    expect((await resp.post(`/api/paiements/${ids.p2}/annuler`).send({})).status).toBe(400);
+    const a = await resp.post(`/api/paiements/${ids.p2}/annuler`).send({ motif: 'Espèces comptées deux fois' });
+    expect(a.status).toBe(200);
+    expect(a.body).toMatchObject({ statut: 'ANNULÉ', motif_annulation: 'Espèces comptées deux fois' });
+    expect((await resp.post(`/api/paiements/${ids.p2}/annuler`).send({ motif: 'x' })).status).toBe(409);
+    const v = await vendeur.get(`/api/ventes/${ids.vente1}`);
+    expect(v.body).toMatchObject({ statut: 'PARTIELLEMENT_PAYÉE', reste_a_payer: 74000 });
+    // Le comptable ressaisit le bon montant : la vente est de nouveau soldée
+    expect((await compta.post('/api/paiements').send({ id_facture: v.body.facture.id_facture, montant: 74000, mode: 'ESPÈCES' })).status).toBe(201);
+    expect((await vendeur.get(`/api/ventes/${ids.vente1}`)).body.statut).toBe('PAYÉE');
+    const j = await pool.query(`SELECT action FROM journal_audit WHERE entite = 'commande' AND id_entite = $1 AND action LIKE 'PAIEMENT%' ORDER BY id_journal`, [ids.vente1]);
+    expect(j.rows.map((x) => x.action)).toEqual(['PAIEMENT_ENREGISTRE', 'PAIEMENT_ENREGISTRE', 'PAIEMENT_ANNULE', 'PAIEMENT_ENREGISTRE']);
+  });
+
+  it('10 ter. coûts d’achat, valeur du stock et marges masqués au magasinier et au vendeur', async () => {
+    for (const a of [magasin, vendeur]) {
+      const d = await a.get('/api/dashboard');
+      expect(d.body.kpi.chiffre_affaires).toBe(174000);
+      expect(d.body.stock.valeur_stock).toBeUndefined();
+      const lots = (await a.get('/api/lots')).body;
+      expect(lots.length).toBeGreaterThan(0);
+      expect(lots[0].prix_achat_unitaire).toBeUndefined();
+      const bc = (await a.get(`/api/achats/${ids.bc}`)).body;
+      expect(bc.reference_bc).toBeTruthy();
+      expect(bc.montant_total).toBeUndefined();
+      expect(bc.lignes[0].prix_achat).toBeUndefined();
+      expect(bc.lignes[0].quantite_commandee).toBeGreaterThan(0);
+    }
+    // Le magasinier garde l'analyse des stocks, sans les coûts
+    const an = (await magasin.get('/api/analyse/stock')).body;
+    expect(an.synthese.valeur_stock).toBeUndefined();
+    expect(an.produits[0].quantite_economique).toBeDefined();
+    // Les rôles financiers les voient
+    for (const a of [compta, achats, resp]) expect((await a.get('/api/dashboard')).body.stock.valeur_stock).toBeGreaterThan(0);
+    expect((await compta.get(`/api/achats/${ids.bc}`)).body.montant_total).toBeGreaterThan(0);
   });
 
   it('11. tableau de bord', async () => {
@@ -250,6 +293,9 @@ describe('règles de gestion', () => {
   it('officine agréée (B2B) : pas besoin d’ordonnance', async () => {
     const c = await vendeur.post('/api/clients').send({ type_client: 'B2B', raison_sociale: 'Pharmacie Exemple', numero_agrement: 'AGR-001' });
     expect(c.body.code_client).toBe('CLI-B2B-0001');
+    expect(c.body.agrement_verifie).toBe(false); // saisi par le vendeur : à vérifier
+    await vendeur.put(`/api/clients/${c.body.id_client}/justificatif`).set('Content-Type', 'application/pdf').send(Buffer.from('%PDF-1.4 agrément'));
+    expect((await resp.post(`/api/clients/${c.body.id_client}/agrement`).send({ verifie: true })).status).toBe(200);
     const c2 = await vendeur.post('/api/clients').send({ type_client: 'B2C', nom: 'Client', prenom: 'Fictif' });
     expect(c2.body.code_client).toBe('CLI-B2C-0001');
     const v = await vendeur.post('/api/ventes').send({ id_client: c.body.id_client, lignes: [{ id_produit: ids.amox, quantite: 3 }] });

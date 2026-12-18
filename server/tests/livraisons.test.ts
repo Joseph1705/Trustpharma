@@ -4,7 +4,7 @@ import type { Agent } from 'supertest';
 import { resetDb, creerUtilisateur, agent, agentAnonyme, fin, dansJours } from './helpers.js';
 
 let pool: pg.Pool;
-let achats: Agent, magasin: Agent, vendeur: Agent, responsable: Agent;
+let achats: Agent, magasin: Agent, vendeur: Agent, responsable: Agent, livreur: Agent, livreur2: Agent;
 const client = agentAnonyme();
 const autre = agentAnonyme();
 const ids: Record<string, number> = {};
@@ -16,7 +16,9 @@ beforeAll(async () => {
   await creerUtilisateur(pool, 'magasin', ['MAGASINIER']);
   await creerUtilisateur(pool, 'vendeur', ['VENDEUR']);
   await creerUtilisateur(pool, 'resp', ['RESPONSABLE']);
-  [achats, magasin, vendeur, responsable] = await Promise.all(['achats', 'magasin', 'vendeur', 'resp'].map(agent));
+  ids.livreur = await creerUtilisateur(pool, 'livreur', ['LIVREUR']);
+  ids.livreur2 = await creerUtilisateur(pool, 'livreur2', ['LIVREUR']);
+  [achats, magasin, vendeur, responsable, livreur, livreur2] = await Promise.all(['achats', 'magasin', 'vendeur', 'resp', 'livreur', 'livreur2'].map(agent));
   const e = await pool.query(`INSERT INTO entrepot (code_entrepot, nom) VALUES ('KIN-01','Central') RETURNING id_entrepot`);
   const a = await pool.query(`INSERT INTO emplacement (id_entrepot, code_emplacement) VALUES ($1,'A-01') RETURNING id_emplacement`, [e.rows[0].id_entrepot]);
   const cat = (await pool.query(`SELECT id_categorie FROM categorie WHERE code_categorie = 'ANL'`)).rows[0].id_categorie;
@@ -50,9 +52,10 @@ afterAll(fin);
 
 describe('suivi des livraisons', () => {
   it('une livraison ne se crée qu’après validation de la vente', async () => {
-    expect((await vendeur.post(`/api/ventes/${ids.cmd}/livraison`).send({})).status).toBe(409);
+    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison`).send({})).status).toBe(409);
     expect((await vendeur.post(`/api/ventes/${ids.cmd}/valider`)).status).toBe(200);
-    expect((await achats.post(`/api/ventes/${ids.cmd}/livraison`).send({})).status).toBe(403);
+    // Le magasinier prépare : ni le vendeur, ni les achats, ni le livreur ne créent la livraison
+    for (const a of [achats, vendeur, livreur]) expect((await a.post(`/api/ventes/${ids.cmd}/livraison`).send({})).status).toBe(403);
     const r = await magasin.post(`/api/ventes/${ids.cmd}/livraison`).send({});
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ statut: 'EN_PRÉPARATION', adresse: '5 av. Kasa-Vubu, Kinshasa' });
@@ -61,23 +64,45 @@ describe('suivi des livraisons', () => {
     expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison`).send({})).status).toBe(409);
   });
 
-  it('le client suit les étapes et voit son code ; le livreur doit saisir ce code', async () => {
+  it('le magasinier confie le colis à un compte livreur ; seul ce livreur confirme avec le code du client', async () => {
     const vu = await client.get(`/api/boutique/commandes/${ids.cmd}`);
     expect(vu.body.livraison.statut).toBe('EN_PRÉPARATION');
     const code = vu.body.livraison.code_confirmation as string;
     expect(code).toMatch(/^\d{6}$/);
+    const statut = (a: Agent, d: any) => a.post(`/api/ventes/${ids.cmd}/livraison/statut`).send(d);
     // Pas de saut d'étape
-    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'LIVRÉE', code, receptionnaire: 'Rose' })).status).toBe(409);
-    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'EXPÉDIÉE' })).status).toBe(422);
-    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'EXPÉDIÉE', livreur: 'Patrick' })).status).toBe(200);
-    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'ÉCHEC' })).status).toBe(422);
-    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'ÉCHEC', commentaire: 'Client absent' })).status).toBe(200);
-    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'EXPÉDIÉE' })).status).toBe(200);
+    expect((await statut(livreur, { statut: 'LIVRÉE', code, receptionnaire: 'Rose' })).status).toBe(403);
+    expect((await statut(magasin, { statut: 'LIVRÉE', code, receptionnaire: 'Rose' })).status).toBe(409);
+    // Expédition : magasinier seulement, vers un vrai compte livreur
+    expect((await statut(livreur, { statut: 'EXPÉDIÉE', id_livreur: ids.livreur })).status).toBe(403);
+    expect((await statut(vendeur, { statut: 'EXPÉDIÉE', id_livreur: ids.livreur })).status).toBe(403);
+    expect((await statut(magasin, { statut: 'EXPÉDIÉE' })).status).toBe(422);
+    const idVendeur = (await pool.query(`SELECT id_utilisateur FROM utilisateur WHERE login = 'vendeur'`)).rows[0].id_utilisateur;
+    expect((await statut(magasin, { statut: 'EXPÉDIÉE', id_livreur: idVendeur })).status).toBe(422);
+    expect((await magasin.get('/api/livreurs')).body.map((u: any) => u.login)).toEqual(expect.arrayContaining(['livreur', 'livreur2']));
+    expect((await statut(magasin, { statut: 'EXPÉDIÉE', id_livreur: ids.livreur })).status).toBe(200);
+
+    // Le livreur ne voit que ses livraisons, et rien d'autre du logiciel
+    expect((await livreur.get('/api/livraisons')).body.map((l: any) => l.id_commande)).toEqual([ids.cmd]);
+    expect((await livreur2.get('/api/livraisons')).body).toEqual([]);
+    for (const url of ['/api/ventes', `/api/ventes/${ids.cmd}`, '/api/produits', '/api/clients', '/api/dashboard', '/api/lots'])
+      expect((await livreur.get(url)).status).toBe(403);
+
+    // Le magasinier, un autre livreur ou le vendeur ne peuvent pas confirmer à sa place
+    for (const a of [magasin, livreur2, vendeur]) expect((await statut(a, { statut: 'LIVRÉE', code, receptionnaire: 'Rose' })).status).toBe(403);
+    expect((await statut(livreur, { statut: 'ÉCHEC' })).status).toBe(422);
+    const echec = await statut(livreur, { statut: 'ÉCHEC', commentaire: 'Client absent' });
+    expect(echec.status).toBe(200);
+    expect(echec.body.code_confirmation).toBeNull(); // le livreur n'apprend jamais le code par l'application
+    // Nouvelle tentative : le magasinier peut confier le colis à un autre livreur
+    expect((await statut(magasin, { statut: 'EXPÉDIÉE', id_livreur: ids.livreur2 })).status).toBe(200);
+    expect((await statut(livreur, { statut: 'LIVRÉE', code, receptionnaire: 'Rose' })).status).toBe(403);
     const faux = code === '000000' ? '111111' : '000000';
-    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'LIVRÉE', code: faux, receptionnaire: 'Rose' })).status).toBe(422);
-    const ok = await magasin.post(`/api/ventes/${ids.cmd}/livraison/statut`).send({ statut: 'LIVRÉE', code, receptionnaire: 'Rose K.' });
+    expect((await statut(livreur2, { statut: 'LIVRÉE', code: faux, receptionnaire: 'Rose' })).status).toBe(422);
+    const ok = await statut(livreur2, { statut: 'LIVRÉE', code, receptionnaire: 'Rose K.' });
     expect(ok.status).toBe(200);
     expect(ok.body.evenements.map((e: any) => e.statut)).toEqual(['EN_PRÉPARATION', 'EXPÉDIÉE', 'ÉCHEC', 'EXPÉDIÉE', 'LIVRÉE']);
+    expect(ok.body).toMatchObject({ livreur: 'livreur2', id_livreur: ids.livreur2 });
     const fini = await client.get(`/api/boutique/commandes/${ids.cmd}`);
     expect(fini.body.livraison).toMatchObject({ statut: 'LIVRÉE', receptionnaire: 'Rose K.', code_confirmation: null });
     expect((await client.get('/api/boutique/commandes')).body[0].statut_livraison).toBe('LIVRÉE');

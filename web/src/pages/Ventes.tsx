@@ -219,6 +219,7 @@ export function VenteDetail() {
   const { data: v, erreur, recharger } = useApi(`/ventes/${id}`, [id]);
   const [annulation, setAnnulation] = useState(false);
   const [paiement, setPaiement] = useState(false);
+  const [annulPaiement, setAnnulPaiement] = useState<any | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const { peut } = useAuth();
   const toast = useToast();
@@ -241,7 +242,7 @@ export function VenteDetail() {
           {v.statut === 'BROUILLON' && peut('VENDEUR') && <Button onClick={() => nav(`/ventes/${v.id_commande}/modifier`)}>Modifier</Button>}
           {v.statut === 'BROUILLON' && peut('VENDEUR') && <Button variante="primaire" chargement={envoi} onClick={valider}>Valider et facturer</Button>}
           {v.facture && <a href={`/api/ventes/${v.id_commande}/facture.pdf`} target="_blank" rel="noreferrer"><Button>Facture PDF</Button></a>}
-          {encaissable && peut('VENDEUR') && <Button variante="primaire" onClick={() => setPaiement(true)}>Enregistrer un paiement</Button>}
+          {encaissable && peut('COMPTABLE') && <Button variante="primaire" onClick={() => setPaiement(true)}>Enregistrer un paiement</Button>}
         </>} />
 
       <div className="mb-5 grid gap-5 lg:grid-cols-3">
@@ -263,9 +264,14 @@ export function VenteDetail() {
           {v.paiements.length > 0 && (
             <ul className="divide-y divide-line border-t border-line text-[13px]">
               {v.paiements.map((p: any) => (
-                <li key={p.id_paiement} className="flex justify-between gap-2 py-1.5">
-                  <span><Code className="text-muted">{p.reference_paiement}</Code> · {p.mode.replace('_', ' ').toLowerCase()} · {date(p.date_paiement)}</span>
-                  <span className="tabular-nums">{montant(p.montant)}</span>
+                <li key={p.id_paiement} className="py-1.5">
+                  <div className={cx('flex justify-between gap-2', p.statut === 'ANNULÉ' && 'text-muted line-through')}>
+                    <span><Code className="text-muted">{p.reference_paiement}</Code> · {p.mode.replace('_', ' ').toLowerCase()} · {date(p.date_paiement)}</span>
+                    <span className="tabular-nums">{montant(p.montant)}</span>
+                  </div>
+                  {p.statut === 'ANNULÉ'
+                    ? <div className="text-[12.5px] text-muted">Annulé le {date(p.date_annulation)} : {p.motif_annulation}</div>
+                    : peut('RESPONSABLE') && v.statut !== 'ANNULÉE' && <button className="appui text-[12.5px] text-alerte hover:underline" onClick={() => setAnnulPaiement(p)}>Annuler ce paiement</button>}
                 </li>
               ))}
             </ul>
@@ -282,7 +288,7 @@ export function VenteDetail() {
               ['Réf. déclarée', v.reference_paiement_client ? <><Code>{v.reference_paiement_client}</Code> <span className="text-[12.5px] text-muted">le {dateHeure(v.date_declaration_paiement)}</span></> : null]]} />
           </div>
           {v.statut === 'BROUILLON' && <p className="mt-3 text-[13px] text-muted">Vérifiez la commande (et l’ordonnance s’il y a lieu), puis « Valider et facturer » : les lots sont prélevés en FEFO et le client voit sa commande confirmée.</p>}
-          {v.reference_paiement_client && encaissable && <p className="mt-3 text-[13px] text-vigilance">Le client déclare avoir payé : contrôlez la transaction chez l’opérateur avant d’enregistrer le paiement.</p>}
+          {v.reference_paiement_client && encaissable && <p className="mt-3 text-[13px] text-vigilance">Le client déclare avoir payé : le comptable contrôle la transaction chez l’opérateur avant d’enregistrer le paiement.</p>}
         </Panel>
       )}
 
@@ -323,6 +329,10 @@ export function VenteDetail() {
         description={v.statut === 'VALIDÉE' ? 'Les unités reviennent dans leurs lots par des mouvements de retour, et la facture est annulée. L’historique des sorties reste visible.' : 'Le brouillon reste dans l’historique avec le statut Annulée.'}
         onConfirm={async (motif) => { await api.post(`/ventes/${v.id_commande}/annuler`, { motif }); toast('Vente annulée'); recharger(); }} />
       <PaiementModal ouvert={paiement} onClose={() => setPaiement(false)} vente={v} onSaved={() => recharger()} />
+      <DemandeMotif ouvert={!!annulPaiement} onClose={() => setAnnulPaiement(null)} titre={`Annuler le paiement ${annulPaiement?.reference_paiement ?? ''}`}
+        action="Annuler le paiement" variante="danger"
+        description="Le paiement reste visible, barré, avec votre motif ; le reste à payer est recalculé. Le comptable ressaisit ensuite le bon montant."
+        onConfirm={async (motif) => { await api.post(`/paiements/${annulPaiement.id_paiement}/annuler`, { motif }); toast('Paiement annulé'); recharger(); }} />
     </>
   );
 }
@@ -385,13 +395,14 @@ export function Paiements() {
       <Panel flush>
         {!data ? <Chargement /> : data.length === 0 ? <Vide>Aucun paiement.</Vide> : (
           <TableWrap><table className="table-tp">
-            <thead><tr><th>Référence</th><th>Date</th><th>Facture</th><th>Vente</th><th>Client</th><th>Mode</th><th>Transaction</th><th className="num">Montant</th></tr></thead>
+            <thead><tr><th>Référence</th><th>Date</th><th>Facture</th><th>Vente</th><th>Client</th><th>Mode</th><th>Transaction</th><th>Statut</th><th className="num">Montant</th></tr></thead>
             <tbody>{data.map((p) => (
               <tr key={p.id_paiement} className="cliquable" onClick={() => nav(`/ventes/${p.id_commande}`)}>
                 <td><Code>{p.reference_paiement}</Code></td><td className="whitespace-nowrap text-muted">{dateHeure(p.date_paiement)}</td><td><Code className="text-muted">{p.numero_facture}</Code></td>
                 <td><Code className="text-muted">{p.reference_commande}</Code></td><td><span className="block max-w-[200px] truncate">{p.client}</span></td>
                 <td className="text-[13px]">{p.mode.replace('_', ' ').charAt(0) + p.mode.replace('_', ' ').slice(1).toLowerCase()}</td>
-                <td><Code className="text-muted">{p.reference_externe ?? '—'}</Code></td><td className="num font-medium">{montant(p.montant)}</td>
+                <td><Code className="text-muted">{p.reference_externe ?? '—'}</Code></td><td><Statut valeur={p.statut} /></td>
+                <td className={cx('num font-medium', p.statut === 'ANNULÉ' && 'text-muted line-through')}>{montant(p.montant)}</td>
               </tr>))}
             </tbody></table></TableWrap>
         )}

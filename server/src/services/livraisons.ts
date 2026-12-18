@@ -2,7 +2,8 @@ import { randomInt } from 'node:crypto';
 import type { Db } from '../db.js';
 import { one, many } from '../db.js';
 import { refs } from '../codes.js';
-import { conflict, notFound, unprocessable } from '../errors.js';
+import { conflict, forbidden, notFound, unprocessable } from '../errors.js';
+import type { Utilisateur } from '../auth.js';
 import { fromCents, toCents } from '../money.js';
 import { journaliser } from '../audit.js';
 
@@ -52,23 +53,43 @@ export async function creerLivraison(db: Db, idCommande: number, d: { adresse?: 
 
 export interface ChangementLivraison {
   statut: StatutLivraison;
-  livreur?: string | null;
+  id_livreur?: number | null;
   code?: string | null;
   receptionnaire?: string | null;
   commentaire?: string | null;
 }
 
-export async function changerStatutLivraison(db: Db, idCommande: number, d: ChangementLivraison, idUtilisateur: number) {
+const aRole = (u: Utilisateur, r: string) => u.roles.includes('ADMINISTRATEUR') || u.roles.includes(r as any);
+
+/**
+ * Séparation des tâches : le magasinier prépare et confie le colis à un compte livreur ;
+ * seul ce livreur confirme la remise (avec le code du client) ou déclare l'échec.
+ */
+export async function changerStatutLivraison(db: Db, idCommande: number, d: ChangementLivraison, u: Utilisateur) {
+  const idUtilisateur = u.id;
   const l = await one(db, 'SELECT * FROM livraison WHERE id_commande = $1 FOR UPDATE', [idCommande]);
   if (!l) throw notFound('Aucune livraison pour cette vente');
+  if (d.statut === 'EXPÉDIÉE' && !aRole(u, 'MAGASINIER')) throw forbidden('Seul le magasinier expédie un colis');
+  if (d.statut !== 'EXPÉDIÉE' && !u.roles.includes('ADMINISTRATEUR')) {
+    // Livraisons expédiées avant les comptes livreurs : le magasinier peut encore les clôturer.
+    const autorise = l.id_livreur == null ? aRole(u, 'MAGASINIER') : Number(l.id_livreur) === idUtilisateur;
+    if (!autorise) throw forbidden('Seul le livreur à qui le colis est confié peut confirmer la remise ou l’échec');
+  }
   if (!SUIVANTS[l.statut as StatutLivraison].includes(d.statut)) {
     throw conflict(`Une livraison « ${l.statut.toLowerCase()} » ne peut pas passer à « ${d.statut.toLowerCase()} »`);
   }
   let commentaire = d.commentaire ?? null;
   if (d.statut === 'EXPÉDIÉE') {
-    const livreur = d.livreur || l.livreur;
-    if (!livreur) throw unprocessable('Indiquez le livreur');
-    await db.query('UPDATE livraison SET statut = $2, livreur = $3, date_expedition = NOW() WHERE id_livraison = $1', [l.id_livraison, d.statut, livreur]);
+    const idLivreur = d.id_livreur ?? l.id_livreur;
+    if (!idLivreur) throw unprocessable('Choisissez le livreur');
+    const lv = await one(db, `
+      SELECT u.id_utilisateur, concat_ws(' ', u.prenom, u.nom) AS nom FROM utilisateur u
+      WHERE u.id_utilisateur = $1 AND u.actif AND EXISTS (SELECT 1 FROM utilisateur_role ur JOIN role r USING (id_role)
+        WHERE ur.id_utilisateur = u.id_utilisateur AND r.libelle = 'LIVREUR')`, [idLivreur]);
+    if (!lv) throw unprocessable('Ce compte n’est pas un livreur actif');
+    const livreur = lv.nom;
+    await db.query('UPDATE livraison SET statut = $2, livreur = $3, id_livreur = $4, date_expedition = NOW() WHERE id_livraison = $1',
+      [l.id_livraison, d.statut, livreur, lv.id_utilisateur]);
     commentaire = commentaire ?? `Remise au livreur ${livreur}`;
   } else if (d.statut === 'LIVRÉE') {
     // Preuve de livraison : le code que seul le client connaît.
@@ -86,12 +107,16 @@ export async function changerStatutLivraison(db: Db, idCommande: number, d: Chan
   return livraisonDeCommande(db, idCommande);
 }
 
-export const listeLivraisons = (db: Db, statut: string | null) => many(db, `
-  SELECT l.id_livraison, l.reference, l.statut, l.livreur, l.date_creation, l.date_expedition, l.date_livraison, l.adresse,
-         c.id_commande, c.reference_commande, COALESCE(cl.raison_sociale, concat_ws(' ', cl.prenom, cl.nom), 'Client comptoir') AS client
+/** Liste des livraisons ; avec idLivreur, seulement celles confiées à ce livreur (sans montant ni code). */
+export const listeLivraisons = (db: Db, statut: string | null, idLivreur: number | null = null) => many(db, `
+  SELECT l.id_livraison, l.reference, l.statut, l.livreur, l.id_livreur, l.date_creation, l.date_expedition, l.date_livraison,
+         l.adresse, l.telephone, c.id_commande, c.reference_commande,
+         COALESCE(cl.raison_sociale, NULLIF(concat_ws(' ', cl.prenom, cl.nom), ''), 'Client comptoir') AS client,
+         (SELECT COALESCE(SUM(quantite), 0)::int FROM ligne_commande lc WHERE lc.id_commande = c.id_commande) AS nb_unites
   FROM livraison l JOIN commande c USING (id_commande) LEFT JOIN client cl USING (id_client)
-  WHERE ($1::varchar IS NULL AND l.statut <> 'LIVRÉE') OR l.statut = $1
-  ORDER BY l.date_creation DESC LIMIT 300`, [statut]);
+  WHERE (($1::varchar IS NULL AND l.statut <> 'LIVRÉE') OR l.statut = $1)
+    AND ($2::bigint IS NULL OR l.id_livreur = $2)
+  ORDER BY l.date_creation DESC LIMIT 300`, [statut, idLivreur]);
 
 // ---------------------------------------------------------------- Réclamations et retours
 

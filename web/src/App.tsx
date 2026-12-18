@@ -11,13 +11,22 @@ import { Receptions, ReceptionForm, ReceptionDetail } from './pages/Receptions';
 import { Lots, LotDetail, Mouvements } from './pages/Stock';
 import { Ventes, VenteForm, VenteDetail, Paiements } from './pages/Ventes';
 import { Utilisateurs, Parametres } from './pages/Admin';
-import { Livraisons, Reclamations, ReclamationDetail } from './pages/Livraisons';
+import { Livraisons, MesLivraisons, Reclamations, ReclamationDetail } from './pages/Livraisons';
 import { Analyse } from './pages/Analyse';
 
 export function App() {
-  const { user, chargement } = useAuth();
+  const { user, chargement, livreurSeul } = useAuth();
   if (chargement) return <div className="grid min-h-screen place-items-center text-muted">Chargement…</div>;
   if (!user) return <Login />;
+  // Le livreur n'a accès qu'à ses livraisons : aucune autre page n'est montée.
+  if (livreurSeul) return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="livraisons" element={<MesLivraisons />} />
+        <Route path="*" element={<Navigate to="/livraisons" replace />} />
+      </Route>
+    </Routes>
+  );
   return (
     <Routes>
       <Route element={<Layout />}>

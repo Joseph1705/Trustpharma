@@ -52,8 +52,10 @@ export function Analyse() {
       {erreur && <Erreur message={erreur} />}
       {!data ? <Chargement /> : <>
         <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kpi libelle="Chiffre d’affaires" valeur={montant(s.ca)} detail={`marge ${montant(s.marge)}`} />
-          <Kpi libelle="Valeur du stock (coût d’achat)" valeur={montant(s.valeur_stock)} detail={`possession ${montant(s.cout_possession)} / an`} />
+          <Kpi libelle="Chiffre d’affaires" valeur={montant(s.ca)} detail={s.marge !== undefined ? `marge ${montant(s.marge)}` : undefined} />
+          {s.valeur_stock !== undefined
+            ? <Kpi libelle="Valeur du stock (coût d’achat)" valeur={montant(s.valeur_stock)} detail={`possession ${montant(s.cout_possession)} / an`} />
+            : <Kpi libelle="Produits analysés" valeur={nombre(data.produits.length)} detail="Coûts réservés aux rôles financiers" />}
           <Kpi libelle="Rotation" valeur={`${dec(s.rotation)} fois / an`} detail={s.couverture_jours != null ? `${nombre(Math.round(s.couverture_jours))} jours de stock` : undefined} />
           <Kpi libelle="Ruptures · à commander · surstocks" valeur={`${s.ruptures} · ${s.a_commander} · ${s.surstocks}`}
             detail={s.valeur_perimee > 0 ? `${montant(s.valeur_perimee)} de lots périmés` : 'aucun lot périmé en stock'} ton={s.ruptures > 0 ? 'text-alerte' : undefined} />

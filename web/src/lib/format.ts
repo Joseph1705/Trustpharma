@@ -6,7 +6,7 @@ const nf = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
 const nf2 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export const montant = (v: number | null | undefined, avecDevise = true) =>
-  v == null ? '—' : `${Number.isInteger(v) || Math.abs(v) >= 1000 ? nf.format(Math.round(v)) : nf2.format(v)}${avecDevise ? ` ${devise}` : ''}`;
+  v == null || !Number.isFinite(v) ? '—' : `${Number.isInteger(v) || Math.abs(v) >= 1000 ? nf.format(Math.round(v)) : nf2.format(v)}${avecDevise ? ` ${devise}` : ''}`;
 export const nombre = (v: number | null | undefined) => (v == null ? '—' : nf.format(v));
 
 export const compact = (v: number) => {

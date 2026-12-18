@@ -53,6 +53,8 @@ export async function seed(pool: pg.Pool) {
     ['magasin', 'Ilunga', 'Joël', 'MAGASINIER'],
     ['vendeur', 'Nsimba', 'Ruth', 'VENDEUR'],
     ['direction', 'Mukendi', 'Esther', 'RESPONSABLE'],
+    ['livreur', 'Tshibangu', 'Didier', 'LIVREUR'],
+    ['compta', 'Mwamba', 'Claire', 'COMPTABLE'],
   ]) {
     const u = await one(pool, `INSERT INTO utilisateur (login, mot_de_passe_hash, nom, prenom, email)
       VALUES ($1,$2,$3,$4,$5) RETURNING id_utilisateur`, [login, hash, nom, prenom, `${login}@trustpharma.example`]);
@@ -138,6 +140,9 @@ export async function seed(pool: pg.Pool) {
   const clientsB2B = [];
   for (const [i, nom] of officines.entries())
     clientsB2B.push(await tx((c) => creerClient(c, { type_client: 'B2B', raison_sociale: nom, numero_agrement: `AGR-DEMO-${String(i + 1).padStart(3, '0')}`, telephone: `+243 000 000 2${String(i).padStart(2, '0')}`, adresse: `Commune fictive n° ${i + 1}, Kinshasa` })));
+  // Démo : agréments des officines déjà vérifiés par la direction.
+  await pool.query(`UPDATE client SET agrement_verifie = TRUE, date_verification_agrement = NOW(), id_verificateur_agrement = $1
+    WHERE numero_agrement IS NOT NULL`, [users.direction]);
   const clientsB2C = [];
   for (const [nom, prenom] of [['Lukusa', 'Aline'], ['Tshibanda', 'Marc'], ['Ngoy', 'Sarah']])
     clientsB2C.push(await tx((c) => creerClient(c, { type_client: 'B2C', nom, prenom })));
@@ -223,9 +228,9 @@ export async function seed(pool: pg.Pool) {
           const ttc = val.facture.montant_ttc;
           const mode = b2b ? choix(['VIREMENT', 'MOBILE_MONEY', 'ESPÈCES'] as const) : choix(['ESPÈCES', 'MOBILE_MONEY', 'CARTE'] as const);
           if (r < 0.72 || j < -20) {
-            await enregistrerPaiement(c, { id_facture: val.facture.id_facture, montant: ttc, mode, reference_externe: mode === 'MOBILE_MONEY' ? `MM-${entre(100000, 999999)}` : null }, users.vendeur);
+            await enregistrerPaiement(c, { id_facture: val.facture.id_facture, montant: ttc, mode, reference_externe: mode === 'MOBILE_MONEY' ? `MM-${entre(100000, 999999)}` : null }, users.compta);
           } else if (r < 0.88) {
-            await enregistrerPaiement(c, { id_facture: val.facture.id_facture, montant: Math.round(ttc * 0.4), mode }, users.vendeur);
+            await enregistrerPaiement(c, { id_facture: val.facture.id_facture, montant: Math.round(ttc * 0.4), mode }, users.compta);
           }
           await antidater(c, 'UPDATE paiement SET date_paiement = $2 WHERE id_facture = $1', [val.facture.id_facture, quand]);
         });

@@ -38,14 +38,21 @@ const URL_A_CONFIRMER = '/ventes?canal=EN_LIGNE&statut=BROUILLON';
  */
 function useCommandesEnLigne() {
   const [nb, setNb] = useState(0);
+  const [agrements, setAgrements] = useState(0);
   const precedent = useRef<number | null>(null);
   const notifier = useToast();
   useEffect(() => {
     let vivant = true;
     const verifier = async () => {
       try {
-        const r = await api.get<{ commandes_en_ligne: { a_confirmer: number; derniere: { reference_commande: string; client: string } | null } }>('/notifications');
+        const r = await api.get<{
+          commandes_en_ligne: { a_confirmer: number; derniere: { reference_commande: string; client: string } | null } | null;
+          agrements: { a_verifier: number } | null;
+        }>('/notifications');
         if (!vivant) return;
+        setAgrements(r.agrements?.a_verifier ?? 0);
+        // Pastille réservée à ceux qui confirment les commandes en ligne (vendeur, responsable)
+        if (!r.commandes_en_ligne) return;
         const { a_confirmer, derniere } = r.commandes_en_ligne;
         if (precedent.current != null && a_confirmer > precedent.current && derniere) {
           const n = a_confirmer - precedent.current;
@@ -65,15 +72,19 @@ function useCommandesEnLigne() {
     const base = document.title.replace(/^\(\d+\) /, '');
     document.title = nb > 0 ? `(${nb}) ${base}` : base;
   }, [nb]);
-  return nb;
+  return { aConfirmer: nb, agrements };
 }
 
 /** Pastille jaune de comptage, comme l'étiquette de lot. */
-const Compteur = ({ n, className }: { n: number; className?: string }) => (
-  <span key={n} className={cx('rebond grid h-5 min-w-5 place-items-center rounded-full bg-etiquette px-1.5 text-[11.5px] font-semibold tabular-nums text-etiquette-ink', className)} aria-label={`${n} à confirmer`}>{n}</span>
+const Compteur = ({ n, className, label }: { n: number; className?: string; label?: string }) => (
+  <span key={n} className={cx('rebond grid h-5 min-w-5 place-items-center rounded-full bg-etiquette px-1.5 text-[11.5px] font-semibold tabular-nums text-etiquette-ink', className)} aria-label={label ?? `${n} à confirmer`}>{n}</span>
 );
 
 type Lien = { to: string; label: string; icone: keyof typeof ICONES; roles?: Role[] };
+/** Un livreur sans autre rôle ne voit que ses tournées. */
+const SECTIONS_LIVREUR: { titre: string; liens: Lien[] }[] = [
+  { titre: 'Livraisons', liens: [{ to: '/livraisons', label: 'Mes livraisons', icone: 'livraison' }] },
+];
 const SECTIONS: { titre: string; liens: Lien[] }[] = [
   { titre: 'Pilotage', liens: [{ to: '/', label: 'Tableau de bord', icone: 'tableau' }] },
   {
@@ -97,7 +108,7 @@ const SECTIONS: { titre: string; liens: Lien[] }[] = [
     titre: 'Ventes',
     liens: [
       { to: '/ventes', label: 'Ventes', icone: 'vente' },
-      { to: URL_A_CONFIRMER, label: 'Commandes en ligne', icone: 'enLigne' },
+      { to: URL_A_CONFIRMER, label: 'Commandes en ligne', icone: 'enLigne', roles: ['VENDEUR', 'RESPONSABLE'] },
       { to: '/livraisons', label: 'Livraisons', icone: 'livraison' },
       { to: '/reclamations', label: 'Réclamations', icone: 'reclamation' },
       { to: '/clients', label: 'Clients', icone: 'client' },
@@ -219,11 +230,11 @@ function useGlisserPourFermer(ouvert: boolean, fermer: () => void) {
 }
 
 export function Layout() {
-  const { user, deconnecter, peut } = useAuth();
+  const { user, deconnecter, peut, livreurSeul } = useAuth();
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
   const { tiroir, voile, handlers } = useGlisserPourFermer(menu, () => setMenu(false));
-  const aConfirmer = useCommandesEnLigne();
+  const { aConfirmer, agrements } = useCommandesEnLigne();
   const filtreEnLigne = new URLSearchParams(loc.search).get('canal') === 'EN_LIGNE';
   // Échap ferme le menu mobile
   useEffect(() => {
@@ -242,7 +253,7 @@ export function Layout() {
   }, []);
   const nav: ReactNode = (
     <nav className="flex flex-col gap-5 px-3 py-4" aria-label="Navigation principale">
-      {SECTIONS.map((s) => {
+      {(livreurSeul ? SECTIONS_LIVREUR : SECTIONS).map((s) => {
         const liens = s.liens.filter((l) => !l.roles || peut(...l.roles));
         if (!liens.length) return null;
         return (
@@ -264,6 +275,7 @@ export function Layout() {
                     <I d={ICONES[l.icone]} />
                     {l.label}
                     {l.to === URL_A_CONFIRMER && aConfirmer > 0 && <Compteur n={aConfirmer} className="ml-auto" />}
+                    {l.to === '/clients' && agrements > 0 && <Compteur n={agrements} label={`${agrements} agrément(s) à vérifier`} className="ml-auto" />}
                   </NavLink>
                 </li>
               ))}
@@ -304,9 +316,9 @@ export function Layout() {
         <div className="materiau sticky top-0 z-20 flex h-14 items-center gap-3 px-4 lg:px-8" data-defile={defile || undefined}>
           <button className="appui relative rounded-md p-1.5 text-ink hover:bg-sunken lg:hidden" onClick={() => setMenu(true)} aria-label="Ouvrir le menu" aria-expanded={menu}>
             <svg viewBox="0 0 20 20" className="size-5" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M3 5h14M3 10h14M3 15h14" /></svg>
-            {aConfirmer > 0 && <span className="absolute right-0.5 top-0.5 size-2.5 rounded-full bg-etiquette ring-2 ring-paper" aria-label={`${aConfirmer} commande(s) en ligne à confirmer`} />}
+            {aConfirmer + agrements > 0 && <span className="absolute right-0.5 top-0.5 size-2.5 rounded-full bg-etiquette ring-2 ring-paper" aria-label={`${aConfirmer} commande(s) en ligne à confirmer`} />}
           </button>
-          <Scan />
+          {!livreurSeul && <Scan />}
         </div>
         <main key={loc.pathname} className="page-in mx-auto w-full max-w-[1320px] flex-1 px-4 py-6 lg:px-8">
           <Outlet />
