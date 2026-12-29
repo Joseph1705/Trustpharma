@@ -212,7 +212,9 @@ operationsRouter.get('/ventes', async (req, res) => {
 const SQL_A_PREPARER = `
   FROM commande c LEFT JOIN client cl USING (id_client)
   WHERE c.canal IN ('EN_LIGNE', 'LIVRAISON') AND c.statut IN ('VALIDÉE', 'PARTIELLEMENT_PAYÉE', 'PAYÉE')
-    AND NOT EXISTS (SELECT 1 FROM livraison l WHERE l.id_commande = c.id_commande)`;
+    AND NOT EXISTS (SELECT 1 FROM livraison l WHERE l.id_commande = c.id_commande)
+    -- Les ventes antérieures au module de livraison n'ont jamais eu de colis à préparer.
+    AND c.date_commande >= COALESCE((SELECT appliquee_le FROM schema_migration WHERE nom = '005_livraisons_reclamations.sql'), '-infinity')`;
 
 type Tache = { cle: string; lien: string; n: number; libelle: string };
 /** Ce que chaque profil a à faire maintenant : une pastille par entrée du menu, et une alerte quand le nombre augmente. */
