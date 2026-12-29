@@ -292,3 +292,31 @@ export async function annulerPaiement(db: Db, idPaiement: number, motif: string,
     { reference: p.reference_paiement, montant: p.montant, mode: p.mode, motif });
   return one(db, 'SELECT * FROM paiement WHERE id_paiement = $1', [idPaiement]);
 }
+
+// ---------------------------------------------------------------- Argent encaissé par les livreurs
+
+/** Paiements à la livraison encaissés par un livreur et pas encore remis au comptable. */
+export const aRemettreParLivreurs = (db: Db) => many(db, `
+  SELECT l.id_livraison, l.reference, l.montant_encaisse, l.mode_encaissement, l.date_livraison, l.livreur, l.id_livreur,
+         c.id_commande, c.reference_commande, f.id_facture, f.numero_facture,
+         COALESCE(cl.raison_sociale, NULLIF(concat_ws(' ', cl.prenom, cl.nom), ''), 'Client comptoir') AS client
+  FROM livraison l JOIN commande c USING (id_commande) JOIN facture f ON f.id_commande = c.id_commande AND f.statut <> 'ANNULÉE'
+  LEFT JOIN client cl ON cl.id_client = c.id_client
+  WHERE l.montant_encaisse IS NOT NULL AND l.id_paiement_remise IS NULL
+  ORDER BY l.livreur, l.date_livraison`);
+
+/** Le comptable reçoit l'argent du livreur : le paiement est enregistré (montant réellement reçu, écart tracé). */
+export async function confirmerRemiseLivreur(db: Db, idLivraison: number, montantRecu: number | null, idUtilisateur: number) {
+  const l = await one(db, 'SELECT * FROM livraison WHERE id_livraison = $1 FOR UPDATE', [idLivraison]);
+  if (!l || l.montant_encaisse == null) throw notFound('Aucun encaissement de livreur sur cette livraison');
+  if (l.id_paiement_remise) throw conflict('Cet encaissement a déjà été remis au comptable');
+  const f = await one(db, `SELECT id_facture FROM facture WHERE id_commande = $1 AND statut <> 'ANNULÉE'`, [l.id_commande]);
+  if (!f) throw conflict('La facture de cette vente est annulée');
+  const declare = Number(l.montant_encaisse);
+  const montant = montantRecu ?? declare;
+  const p = await enregistrerPaiement(db, { id_facture: f.id_facture, montant, mode: l.mode_encaissement, reference_externe: l.reference }, idUtilisateur);
+  await db.query('UPDATE livraison SET id_paiement_remise = $2, date_remise_comptable = NOW() WHERE id_livraison = $1', [idLivraison, p.id_paiement]);
+  if (toCents(montant) !== toCents(declare))
+    await journaliser(db, idUtilisateur, 'ECART_REMISE_LIVREUR', 'commande', l.id_commande, { livraison: l.reference, declare, recu: montant, livreur: l.livreur });
+  return p;
+}

@@ -68,7 +68,9 @@ export function MesLivraisons() {
             <Panel key={l.id_livraison} titre={l.client} actions={<Statut valeur={l.statut} />}>
               <Definition items={[['Livraison', <Code>{l.reference}</Code>], ['Adresse', <span className="whitespace-pre-line">{l.adresse}</span>],
                 ['Téléphone', l.telephone ? <a className="text-officine hover:underline" href={`tel:${l.telephone.replace(/\s/g, '')}`}>{l.telephone}</a> : '—'],
-                ['Colis', `${nombre(l.nb_unites)} unité(s)`], ['Remis le', dateHeure(l.date_expedition)]]} />
+                ['Colis', `${nombre(l.nb_unites)} unité(s)`], ['Remis le', dateHeure(l.date_expedition)],
+                ...(l.statut !== 'LIVRÉE' && Number(l.reste_a_payer) > 0 && l.mode_paiement_prevu === 'À_LA_LIVRAISON' ? [['À encaisser', <span className="font-semibold text-vigilance">{montant(l.reste_a_payer)}</span>] as [string, any]] : []),
+                ...(l.montant_encaisse ? [['Encaissé', `${montant(l.montant_encaisse)} · ${l.mode_encaissement === 'ESPÈCES' ? 'espèces' : 'Mobile Money'}`] as [string, any]] : [])]} />
               {l.statut === 'EXPÉDIÉE' && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button variante="primaire" onClick={() => setAction({ l, a: 'LIVRÉE' })}>Confirmer la remise</Button>
@@ -135,7 +137,7 @@ export function PanneauLivraison({ vente, onChange }: { vente: any; onChange: ()
           </ol>
         </div>
       )}
-      {l && <ActionLivraison action={action} idCommande={vente.id_commande} livraison={l} onClose={() => setAction(null)} onDone={onChange} />}
+      {l && <ActionLivraison action={action} idCommande={vente.id_commande} livraison={{ ...l, reste_a_payer: vente.reste_a_payer, mode_paiement_prevu: vente.mode_paiement_prevu }} onClose={() => setAction(null)} onDone={onChange} />}
     </Panel>
   );
 }
@@ -144,6 +146,10 @@ function ActionLivraison({ action, idCommande, livraison, onClose, onDone }: {
   action: null | 'EXPÉDIÉE' | 'LIVRÉE' | 'ÉCHEC'; idCommande?: number; livraison?: any; onClose: () => void; onDone: () => void;
 }) {
   const [f, setF] = useState({ id_livreur: '', code: '', receptionnaire: '', commentaire: '' });
+  // Paiement à la livraison : ce que le livreur a encaissé (le comptable le confirmera à la remise de l'argent).
+  const reste = Number(livraison?.reste_a_payer ?? 0);
+  const aLaLivraison = livraison?.mode_paiement_prevu === 'À_LA_LIVRAISON';
+  const [enc, setEnc] = useState({ mode: '', montant: '' });
   const [livreurs, setLivreurs] = useState<any[] | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -151,6 +157,7 @@ function ActionLivraison({ action, idCommande, livraison, onClose, onDone }: {
   useEffect(() => {
     if (!action) return;
     setF({ id_livreur: livraison?.id_livreur ? String(livraison.id_livreur) : '', code: '', receptionnaire: '', commentaire: '' });
+    setEnc({ mode: aLaLivraison ? 'ESPÈCES' : '', montant: reste > 0 ? String(reste) : '' });
     setErreur(null);
     if (action === 'EXPÉDIÉE') api.get<any[]>('/livreurs').then(setLivreurs).catch((e) => setErreur(e.message));
   }, [action, livraison?.id_livreur]);
@@ -158,7 +165,8 @@ function ActionLivraison({ action, idCommande, livraison, onClose, onDone }: {
   const envoyer = async () => {
     setEnvoi(true); setErreur(null);
     try {
-      await api.post(`/ventes/${idCommande}/livraison/statut`, { statut: action, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)) });
+      const encaissement = action === 'LIVRÉE' && reste > 0 && enc.mode ? { mode_encaissement: enc.mode, montant_encaisse: Number(enc.montant) } : {};
+      await api.post(`/ventes/${idCommande}/livraison/statut`, { statut: action, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)), ...encaissement });
       toast('Livraison mise à jour'); onDone(); onClose();
     } catch (e: any) { setErreur(e.message); } finally { setEnvoi(false); }
   };
@@ -182,6 +190,21 @@ function ActionLivraison({ action, idCommande, livraison, onClose, onDone }: {
             <input className="field font-mono text-[18px] tracking-[0.3em]" inputMode="numeric" maxLength={6} value={f.code} onChange={set('code')} autoFocus />
           </Champ>
           <Champ label="Reçu par"><input className="field" value={f.receptionnaire} onChange={set('receptionnaire')} /></Champ>
+          {reste > 0 && (
+            <div className="flex flex-col gap-3 rounded-xl border border-line p-3">
+              <div className="text-[13px]">{aLaLivraison ? <>Paiement à la livraison : <span className="font-semibold">{montant(reste)}</span> à encaisser.</> : <>Reste à payer : {montant(reste)}.</>}</div>
+              <Champ label="Le client a payé">
+                <select className="field" value={enc.mode} onChange={(e) => setEnc({ ...enc, mode: e.target.value })}>
+                  <option value="ESPÈCES">En espèces</option>
+                  <option value="MOBILE_MONEY">Par Mobile Money</option>
+                  {!aLaLivraison && <option value="">Rien (paiement réglé autrement)</option>}
+                </select>
+              </Champ>
+              {enc.mode && <Champ label="Montant encaissé" aide="Vous le remettrez au comptable, qui le confirmera.">
+                <input className="field tabular-nums" inputMode="decimal" value={enc.montant} onChange={(e) => setEnc({ ...enc, montant: e.target.value })} />
+              </Champ>}
+            </div>
+          )}
         </>}
         {action === 'ÉCHEC' && <Champ label="Cause"><textarea className="field" rows={3} value={f.commentaire} onChange={set('commentaire')} placeholder="Client absent, adresse introuvable…" autoFocus /></Champ>}
         {erreur && <Erreur message={erreur} />}

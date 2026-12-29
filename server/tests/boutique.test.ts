@@ -135,7 +135,7 @@ describe('boutique en ligne', () => {
 
     // Le comptable voit le paiement déclaré, avec le montant à encaisser
     expect((await vendeur.get('/api/paiements/declares')).status).toBe(403);
-    expect((await compta.get('/api/notifications')).body.paiements).toEqual({ a_verifier: 1 });
+    expect((await compta.get('/api/notifications')).body.paiements).toMatchObject({ a_verifier: 1 });
     const decl = (await compta.get('/api/paiements/declares')).body;
     expect(decl).toHaveLength(1);
     expect(decl[0]).toMatchObject({ id_commande: ids.cmd, mode: 'MOBILE_MONEY', reference: 'MP2612.1234', reste: 15000 });

@@ -419,6 +419,45 @@ function PaiementsDeclares({ onChange }: { onChange: () => void }) {
   );
 }
 
+/** Argent encaissé à la livraison : le comptable confirme ce que le livreur lui remet (montant réellement reçu). */
+function RemisesLivreurs({ onChange }: { onChange: () => void }) {
+  const { data, recharger } = useApi<any[]>('/encaissements-livreurs');
+  const toast = useToast();
+  const [recu, setRecu] = useState<Record<number, string>>({});
+  const [envoi, setEnvoi] = useState<number | null>(null);
+  if (!data || data.length === 0) return null;
+  const total = data.reduce((a, d) => a + Number(d.montant_encaisse), 0);
+  const confirmer = async (d: any) => {
+    setEnvoi(d.id_livraison);
+    try {
+      const m = recu[d.id_livraison];
+      await api.post(`/encaissements-livreurs/${d.id_livraison}/confirmer`, m !== undefined && m !== '' ? { montant: Number(m) } : {});
+      toast(`Paiement de ${d.reference_commande} enregistré`);
+      recharger(); onChange();
+    } catch (e: any) { toast(e.message, 'erreur'); } finally { setEnvoi(null); }
+  };
+  return (
+    <Panel titre={`À recevoir des livreurs (${data.length} · ${montant(total)})`} className="mb-4">
+      <p className="mb-3 text-[13px] text-muted">Quand le livreur vous remet l’argent, comptez-le et confirmez. Si la somme reçue diffère, corrigez le montant : l’écart est inscrit au journal.</p>
+      <TableWrap><table className="table-tp">
+        <thead><tr><th>Livreur</th><th>Livrée le</th><th>Vente</th><th>Client</th><th>Mode</th><th className="num">Déclaré</th><th className="num">Reçu</th><th /></tr></thead>
+        <tbody>{data.map((d) => (
+          <tr key={d.id_livraison}>
+            <td className="font-medium">{d.livreur}</td>
+            <td className="whitespace-nowrap text-muted">{dateHeure(d.date_livraison)}</td>
+            <td><Link className="text-officine hover:underline" to={`/ventes/${d.id_commande}`}><Code>{d.reference_commande}</Code></Link></td>
+            <td><span className="block max-w-[180px] truncate">{d.client}</span></td>
+            <td className="text-[13px]">{d.mode_encaissement === 'ESPÈCES' ? 'Espèces' : 'Mobile Money'}</td>
+            <td className="num">{montant(d.montant_encaisse)}</td>
+            <td className="num"><input className="field w-28 text-right tabular-nums" inputMode="decimal" aria-label="Montant reçu" placeholder={String(d.montant_encaisse)}
+              value={recu[d.id_livraison] ?? ''} onChange={(e) => setRecu({ ...recu, [d.id_livraison]: e.target.value })} /></td>
+            <td className="text-right"><Button variante="primaire" chargement={envoi === d.id_livraison} onClick={() => confirmer(d)}>Confirmer</Button></td>
+          </tr>))}
+        </tbody></table></TableWrap>
+    </Panel>
+  );
+}
+
 export function Paiements() {
   const { peut } = useAuth();
   const [q, setQ] = useState('');
@@ -434,6 +473,7 @@ export function Paiements() {
         <Recherche valeur={q} onChange={setQ} placeholder="Référence, facture, vente, n° de transaction" />
         <Filtres<Mode> valeur={mode} onChange={setMode} options={[['', 'Tous'], ['ESPÈCES', 'Espèces'], ['MOBILE_MONEY', 'Mobile Money'], ['VIREMENT', 'Virement'], ['CARTE', 'Carte']]} />
       </div>
+      {peut('COMPTABLE') && <RemisesLivreurs onChange={recharger} />}
       {peut('COMPTABLE') && <PaiementsDeclares onChange={recharger} />}
       {erreur && <Erreur message={erreur} />}
       <Panel flush>

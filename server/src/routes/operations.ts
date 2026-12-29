@@ -216,9 +216,11 @@ operationsRouter.get('/notifications', async (req, res) => {
         WHERE numero_agrement IS NOT NULL AND NOT agrement_verifie AND compte_actif`)
     : null;
   const paiements = pour('COMPTABLE')
-    ? await one<{ a_verifier: number }>(getPool(), `SELECT COUNT(*)::int AS a_verifier FROM commande c JOIN facture f ON f.id_commande = c.id_commande
+    ? await one<{ a_verifier: number; a_remettre?: number }>(getPool(), `SELECT COUNT(*)::int AS a_verifier FROM commande c JOIN facture f ON f.id_commande = c.id_commande
         WHERE c.reference_paiement_client IS NOT NULL AND f.statut IN ('ÉMISE', 'PARTIELLEMENT_PAYÉE')`)
     : null;
+  if (paiements) paiements.a_remettre = (await one<{ n: number }>(getPool(), `SELECT COUNT(*)::int AS n FROM livraison
+      WHERE montant_encaisse IS NOT NULL AND id_paiement_remise IS NULL`))!.n;
   if (!pour('VENDEUR', 'RESPONSABLE')) return res.json({ commandes_en_ligne: null, agrements, paiements });
   const r = await one<{ a_confirmer: number; derniere: any }>(getPool(), `
     SELECT COUNT(*)::int AS a_confirmer,
@@ -302,6 +304,14 @@ operationsRouter.post('/paiements/declares/:id/rejeter', requireRole('COMPTABLE'
   });
   res.json({ ok: true });
 });
+// Argent encaissé par les livreurs (paiement à la livraison) : le comptable confirme à la remise.
+operationsRouter.get('/encaissements-livreurs', requireRole('COMPTABLE'), async (_req, res) => {
+  res.json(await ventes.aRemettreParLivreurs(getPool()));
+});
+operationsRouter.post('/encaissements-livreurs/:id/confirmer', requireRole('COMPTABLE'), async (req, res) => {
+  const d = parse(z.object({ montant: montant.refine((v) => v > 0, 'doit être positif').optional().nullable() }), req.body ?? {});
+  res.status(201).json(await tx((c) => ventes.confirmerRemiseLivreur(c, idParam(req.params.id), d.montant ?? null, uid(req))));
+});
 // Correction d'un paiement saisi par erreur : réservée au responsable, motif obligatoire, tracée.
 operationsRouter.post('/paiements/:id/annuler', requireRole('RESPONSABLE'), async (req, res) => {
   const d = parse(z.object({ motif }), req.body);
@@ -330,6 +340,8 @@ operationsRouter.post('/ventes/:id/livraison/statut', requireRole('MAGASINIER', 
     statut: z.enum(['EXPÉDIÉE', 'LIVRÉE', 'ÉCHEC']),
     id_livreur: z.coerce.number().int().positive().optional().nullable(),
     code: texteOpt(10), receptionnaire: texteOpt(100), commentaire: texteOpt(500),
+    montant_encaisse: montant.optional().nullable(),
+    mode_encaissement: z.enum(['ESPÈCES', 'MOBILE_MONEY']).optional().nullable(),
   }), req.body);
   const l = await tx((c) => livraisons.changerStatutLivraison(c, idParam(req.params.id), d, req.user!));
   // Le code n'est connu que du client (et de l'équipe qui le lui rappelle) : jamais renvoyé au livreur.

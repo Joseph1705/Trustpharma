@@ -4,7 +4,7 @@ import type { Agent } from 'supertest';
 import { resetDb, creerUtilisateur, agent, agentAnonyme, fin, dansJours } from './helpers.js';
 
 let pool: pg.Pool;
-let achats: Agent, magasin: Agent, vendeur: Agent, responsable: Agent, livreur: Agent, livreur2: Agent;
+let achats: Agent, magasin: Agent, vendeur: Agent, responsable: Agent, livreur: Agent, livreur2: Agent, compta: Agent;
 const client = agentAnonyme();
 const autre = agentAnonyme();
 const ids: Record<string, number> = {};
@@ -18,7 +18,8 @@ beforeAll(async () => {
   await creerUtilisateur(pool, 'resp', ['RESPONSABLE']);
   ids.livreur = await creerUtilisateur(pool, 'livreur', ['LIVREUR']);
   ids.livreur2 = await creerUtilisateur(pool, 'livreur2', ['LIVREUR']);
-  [achats, magasin, vendeur, responsable, livreur, livreur2] = await Promise.all(['achats', 'magasin', 'vendeur', 'resp', 'livreur', 'livreur2'].map(agent));
+  await creerUtilisateur(pool, 'compta', ['COMPTABLE']);
+  [achats, magasin, vendeur, responsable, livreur, livreur2, compta] = await Promise.all(['achats', 'magasin', 'vendeur', 'resp', 'livreur', 'livreur2', 'compta'].map(agent));
   const e = await pool.query(`INSERT INTO entrepot (code_entrepot, nom) VALUES ('KIN-01','Central') RETURNING id_entrepot`);
   const a = await pool.query(`INSERT INTO emplacement (id_entrepot, code_emplacement) VALUES ($1,'A-01') RETURNING id_emplacement`, [e.rows[0].id_entrepot]);
   const cat = (await pool.query(`SELECT id_categorie FROM categorie WHERE code_categorie = 'ANL'`)).rows[0].id_categorie;
@@ -103,8 +104,13 @@ describe('suivi des livraisons', () => {
     expect((await statut(livreur, { statut: 'LIVRÉE', code, receptionnaire: 'Rose' })).status).toBe(403);
     const faux = code === '000000' ? '111111' : '000000';
     expect((await statut(livreur2, { statut: 'LIVRÉE', code: faux, receptionnaire: 'Rose' })).status).toBe(422);
-    const ok = await statut(livreur2, { statut: 'LIVRÉE', code, receptionnaire: 'Rose K.' });
+    // Paiement à la livraison : le livreur doit déclarer ce qu'il a encaissé, sans dépasser le dû (10 × 2 500)
+    expect((await livreur2.get('/api/livraisons')).body[0]).toMatchObject({ mode_paiement_prevu: 'À_LA_LIVRAISON', reste_a_payer: 25000 });
+    expect((await statut(livreur2, { statut: 'LIVRÉE', code, receptionnaire: 'Rose K.' })).status).toBe(422);
+    expect((await statut(livreur2, { statut: 'LIVRÉE', code, receptionnaire: 'Rose K.', montant_encaisse: 30000, mode_encaissement: 'ESPÈCES' })).status).toBe(422);
+    const ok = await statut(livreur2, { statut: 'LIVRÉE', code, receptionnaire: 'Rose K.', montant_encaisse: 25000, mode_encaissement: 'ESPÈCES' });
     expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ montant_encaisse: 25000, mode_encaissement: 'ESPÈCES', id_paiement_remise: null });
     expect(ok.body.evenements.map((e: any) => e.statut)).toEqual(['EN_PRÉPARATION', 'EXPÉDIÉE', 'ÉCHEC', 'EXPÉDIÉE', 'LIVRÉE']);
     expect(ok.body).toMatchObject({ livreur: 'livreur2', id_livreur: ids.livreur2 });
     const fini = await client.get(`/api/boutique/commandes/${ids.cmd}`);
@@ -159,5 +165,23 @@ describe('analyse des stocks', () => {
     const ibu = r.body.produits.find((p: any) => p.id_produit === ids.ibu);
     expect(ibu).toMatchObject({ qte_vendue: 0, classe: 'C', situation: 'SANS_VENTE' });
     expect(r.body.synthese).toMatchObject({ ca: 25000, marge: 15000 });
+  });
+
+  it('le comptable confirme l’argent remis par le livreur ; un écart est tracé', async () => {
+    for (const a of [livreur2, vendeur, magasin]) expect((await a.get('/api/encaissements-livreurs')).status).toBe(403);
+    expect((await compta.get('/api/notifications')).body.paiements).toMatchObject({ a_remettre: 1 });
+    const liste = (await compta.get('/api/encaissements-livreurs')).body;
+    expect(liste).toHaveLength(1);
+    expect(liste[0]).toMatchObject({ id_commande: ids.cmd, livreur: 'livreur2', montant_encaisse: 25000, mode_encaissement: 'ESPÈCES' });
+    // Le vendeur ne peut pas confirmer ; le comptable reçoit 24 000 au lieu de 25 000
+    expect((await vendeur.post(`/api/encaissements-livreurs/${liste[0].id_livraison}/confirmer`).send({})).status).toBe(403);
+    const p = await compta.post(`/api/encaissements-livreurs/${liste[0].id_livraison}/confirmer`).send({ montant: 24000 });
+    expect(p.status).toBe(201);
+    expect(p.body).toMatchObject({ montant: 24000, mode: 'ESPÈCES' });
+    expect((await compta.post(`/api/encaissements-livreurs/${liste[0].id_livraison}/confirmer`).send({})).status).toBe(409);
+    expect((await compta.get('/api/encaissements-livreurs')).body).toHaveLength(0);
+    expect((await client.get(`/api/boutique/commandes/${ids.cmd}`)).body).toMatchObject({ statut: 'PARTIELLEMENT_PAYÉE', reste_a_payer: 1000 });
+    const j = await pool.query(`SELECT details FROM journal_audit WHERE action = 'ECART_REMISE_LIVREUR' AND id_entite = $1`, [ids.cmd]);
+    expect(j.rows[0].details).toMatchObject({ declare: 25000, recu: 24000, livreur: 'livreur2' });
   });
 });

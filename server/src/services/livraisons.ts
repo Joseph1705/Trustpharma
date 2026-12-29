@@ -57,6 +57,8 @@ export interface ChangementLivraison {
   code?: string | null;
   receptionnaire?: string | null;
   commentaire?: string | null;
+  montant_encaisse?: number | null;
+  mode_encaissement?: 'ESPÈCES' | 'MOBILE_MONEY' | null;
 }
 
 const aRole = (u: Utilisateur, r: string) => u.roles.includes('ADMINISTRATEUR') || u.roles.includes(r as any);
@@ -95,8 +97,23 @@ export async function changerStatutLivraison(db: Db, idCommande: number, d: Chan
     // Preuve de livraison : le code que seul le client connaît.
     if (!d.code || d.code.trim() !== l.code_confirmation) throw unprocessable('Code de confirmation incorrect : demandez au client le code affiché dans son compte');
     if (!d.receptionnaire) throw unprocessable('Indiquez qui a reçu le colis');
-    await db.query('UPDATE livraison SET statut = $2, receptionnaire = $3, date_livraison = NOW() WHERE id_livraison = $1', [l.id_livraison, d.statut, d.receptionnaire]);
-    commentaire = commentaire ?? `Remise à ${d.receptionnaire}, code de confirmation vérifié`;
+    // Paiement à la livraison : le livreur déclare ce qu'il a encaissé ; le comptable le confirmera à la remise de l'argent.
+    const fin = await one(db, `
+      SELECT c.mode_paiement_prevu,
+             COALESCE(f.montant_ttc - (SELECT COALESCE(SUM(p.montant), 0) FROM paiement p WHERE p.id_facture = f.id_facture AND p.statut = 'VALIDÉ'), 0) AS reste
+      FROM commande c LEFT JOIN facture f ON f.id_commande = c.id_commande AND f.statut <> 'ANNULÉE' WHERE c.id_commande = $1`, [idCommande]);
+    const reste = toCents(Number(fin.reste));
+    const encaisse = d.montant_encaisse && d.montant_encaisse > 0 ? d.montant_encaisse : null;
+    if (encaisse == null && fin.mode_paiement_prevu === 'À_LA_LIVRAISON' && reste > 0)
+      throw unprocessable(`Paiement à la livraison : indiquez le montant encaissé (${fromCents(reste)} attendus)`);
+    if (encaisse != null) {
+      if (!d.mode_encaissement) throw unprocessable('Indiquez si le client a payé en espèces ou par Mobile Money');
+      if (toCents(encaisse) > reste) throw unprocessable(`Le montant encaissé dépasse le reste à payer (${fromCents(reste)})`);
+    }
+    await db.query(`UPDATE livraison SET statut = $2, receptionnaire = $3, date_livraison = NOW(), montant_encaisse = $4, mode_encaissement = $5
+      WHERE id_livraison = $1`, [l.id_livraison, d.statut, d.receptionnaire, encaisse, encaisse != null ? d.mode_encaissement : null]);
+    commentaire = commentaire ?? `Remise à ${d.receptionnaire}, code de confirmation vérifié`
+      + (encaisse != null ? ` ; ${encaisse} encaissés (${d.mode_encaissement === 'ESPÈCES' ? 'espèces' : 'Mobile Money'}), à remettre au comptable` : '');
   } else if (d.statut === 'ÉCHEC') {
     if (!commentaire) throw unprocessable('Expliquez la cause de l’échec (absent, adresse introuvable…)');
     await db.query('UPDATE livraison SET statut = $2 WHERE id_livraison = $1', [l.id_livraison, d.statut]);
@@ -107,12 +124,15 @@ export async function changerStatutLivraison(db: Db, idCommande: number, d: Chan
   return livraisonDeCommande(db, idCommande);
 }
 
-/** Liste des livraisons ; avec idLivreur, seulement celles confiées à ce livreur (sans montant ni code). */
+/** Liste des livraisons ; avec idLivreur, seulement celles confiées à ce livreur (sans code ; avec le reste à encaisser). */
 export const listeLivraisons = (db: Db, statut: string | null, idLivreur: number | null = null) => many(db, `
   SELECT l.id_livraison, l.reference, l.statut, l.livreur, l.id_livreur, l.date_creation, l.date_expedition, l.date_livraison,
          l.adresse, l.telephone, c.id_commande, c.reference_commande,
          COALESCE(cl.raison_sociale, NULLIF(concat_ws(' ', cl.prenom, cl.nom), ''), 'Client comptoir') AS client,
-         (SELECT COALESCE(SUM(quantite), 0)::int FROM ligne_commande lc WHERE lc.id_commande = c.id_commande) AS nb_unites
+         (SELECT COALESCE(SUM(quantite), 0)::int FROM ligne_commande lc WHERE lc.id_commande = c.id_commande) AS nb_unites,
+         c.mode_paiement_prevu, l.montant_encaisse, l.mode_encaissement,
+         COALESCE((SELECT f.montant_ttc - (SELECT COALESCE(SUM(p.montant), 0) FROM paiement p WHERE p.id_facture = f.id_facture AND p.statut = 'VALIDÉ')
+                   FROM facture f WHERE f.id_commande = c.id_commande AND f.statut <> 'ANNULÉE'), 0) AS reste_a_payer
   FROM livraison l JOIN commande c USING (id_commande) LEFT JOIN client cl USING (id_client)
   WHERE (($1::varchar IS NULL AND l.statut <> 'LIVRÉE') OR l.statut = $1)
     AND ($2::bigint IS NULL OR l.id_livreur = $2)

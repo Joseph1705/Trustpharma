@@ -49,11 +49,11 @@ function useCommandesEnLigne() {
         const r = await api.get<{
           commandes_en_ligne: { a_confirmer: number; derniere: { reference_commande: string; client: string } | null } | null;
           agrements: { a_verifier: number } | null;
-          paiements?: { a_verifier: number } | null;
+          paiements?: { a_verifier: number; a_remettre?: number } | null;
         }>('/notifications');
         if (!vivant) return;
         setAgrements(r.agrements?.a_verifier ?? 0);
-        setPaiements(r.paiements?.a_verifier ?? 0);
+        setPaiements((r.paiements?.a_verifier ?? 0) + (r.paiements?.a_remettre ?? 0));
         // Pastille réservée à ceux qui confirment les commandes en ligne (vendeur, responsable)
         if (!r.commandes_en_ligne) return;
         const { a_confirmer, derniere } = r.commandes_en_ligne;
@@ -278,7 +278,7 @@ export function Layout() {
                     <I d={ICONES[l.icone]} />
                     {l.label}
                     {l.to === URL_A_CONFIRMER && aConfirmer > 0 && <Compteur n={aConfirmer} className="ml-auto" />}
-                    {l.to === '/paiements' && paiements > 0 && <Compteur n={paiements} label={`${paiements} paiement(s) déclaré(s) à vérifier`} className="ml-auto" />}
+                    {l.to === '/paiements' && paiements > 0 && <Compteur n={paiements} label={`${paiements} paiement(s) à vérifier ou à recevoir des livreurs`} className="ml-auto" />}
                     {l.to === '/clients' && agrements > 0 && <Compteur n={agrements} label={`${agrements} agrément(s) à vérifier`} className="ml-auto" />}
                   </NavLink>
                 </li>
