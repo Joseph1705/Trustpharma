@@ -52,8 +52,12 @@ afterAll(fin);
 
 describe('suivi des livraisons', () => {
   it('une livraison ne se crée qu’après validation de la vente', async () => {
-    expect((await magasin.post(`/api/ventes/${ids.cmd}/livraison`).send({})).status).toBe(409);
-    expect((await vendeur.post(`/api/ventes/${ids.cmd}/valider`)).status).toBe(200);
+    // Une vente en brouillon ne se livre pas
+    const brouillon = await vendeur.post('/api/ventes').send({ lignes: [{ id_produit: ids.para, quantite: 1 }] });
+    expect(brouillon.body.statut).toBe('BROUILLON');
+    expect((await magasin.post(`/api/ventes/${brouillon.body.id_commande}/livraison`).send({})).status).toBe(409);
+    // La commande en ligne sans ordonnance est confirmée dès sa création
+    expect((await vendeur.get(`/api/ventes/${ids.cmd}`)).body.statut).toBe('VALIDÉE');
     // Le magasinier prépare : ni le vendeur, ni les achats, ni le livreur ne créent la livraison
     for (const a of [achats, vendeur, livreur]) expect((await a.post(`/api/ventes/${ids.cmd}/livraison`).send({})).status).toBe(403);
     const r = await magasin.post(`/api/ventes/${ids.cmd}/livraison`).send({});

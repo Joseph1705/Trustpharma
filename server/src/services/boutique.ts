@@ -6,7 +6,7 @@ import { HttpError, conflict, notFound, unprocessable } from '../errors.js';
 import { hashPassword, verifyPassword } from '../auth.js';
 import { journaliser } from '../audit.js';
 import { creerClient, type ClientInput } from './referentiels.js';
-import { annulerVente, apercuFefo, controlesReglementaires, creerVente, detailVente } from './ventes.js';
+import { annulerVente, apercuFefo, controlesReglementaires, creerVente, detailVente, validerVente } from './ventes.js';
 
 /** Compte technique (désactivé) qui signe les commandes passées sur la boutique. */
 export const COMPTE_BOUTIQUE = 'boutique-en-ligne';
@@ -236,6 +236,13 @@ export async function passerCommande(db: Db, idClient: number, d: CommandeEnLign
     [v.id_commande, d.adresse_livraison, d.telephone_livraison, d.note_client ?? null, d.mode_paiement_prevu, ref],
   );
   await journaliser(db, idTech, 'COMMANDE_EN_LIGNE', 'commande', v.id_commande, { client: client.code_client });
+  // Sans produit sur ordonnance ni produit réservé aux professionnels, rien à contrôler par un vendeur :
+  // la commande est confirmée tout de suite (stock réservé FEFO, facture émise).
+  const aControler = produits.some((p) => p.sur_ordonnance || CLASSES_RESERVEES_PRO.includes(p.classe_reglementaire));
+  if (!aControler) {
+    await validerVente(db, v.id_commande, idTech);
+    await journaliser(db, idTech, 'COMMANDE_CONFIRMEE_AUTO', 'commande', v.id_commande);
+  }
   return vueClient(await detailVente(db, v.id_commande));
 }
 

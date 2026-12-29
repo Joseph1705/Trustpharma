@@ -39,6 +39,7 @@ const URL_A_CONFIRMER = '/ventes?canal=EN_LIGNE&statut=BROUILLON';
 function useCommandesEnLigne() {
   const [nb, setNb] = useState(0);
   const [agrements, setAgrements] = useState(0);
+  const [paiements, setPaiements] = useState(0);
   const precedent = useRef<number | null>(null);
   const notifier = useToast();
   useEffect(() => {
@@ -48,9 +49,11 @@ function useCommandesEnLigne() {
         const r = await api.get<{
           commandes_en_ligne: { a_confirmer: number; derniere: { reference_commande: string; client: string } | null } | null;
           agrements: { a_verifier: number } | null;
+          paiements?: { a_verifier: number } | null;
         }>('/notifications');
         if (!vivant) return;
         setAgrements(r.agrements?.a_verifier ?? 0);
+        setPaiements(r.paiements?.a_verifier ?? 0);
         // Pastille réservée à ceux qui confirment les commandes en ligne (vendeur, responsable)
         if (!r.commandes_en_ligne) return;
         const { a_confirmer, derniere } = r.commandes_en_ligne;
@@ -72,7 +75,7 @@ function useCommandesEnLigne() {
     const base = document.title.replace(/^\(\d+\) /, '');
     document.title = nb > 0 ? `(${nb}) ${base}` : base;
   }, [nb]);
-  return { aConfirmer: nb, agrements };
+  return { aConfirmer: nb, agrements, paiements };
 }
 
 /** Pastille jaune de comptage, comme l'étiquette de lot. */
@@ -234,7 +237,7 @@ export function Layout() {
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
   const { tiroir, voile, handlers } = useGlisserPourFermer(menu, () => setMenu(false));
-  const { aConfirmer, agrements } = useCommandesEnLigne();
+  const { aConfirmer, agrements, paiements } = useCommandesEnLigne();
   const filtreEnLigne = new URLSearchParams(loc.search).get('canal') === 'EN_LIGNE';
   // Échap ferme le menu mobile
   useEffect(() => {
@@ -275,6 +278,7 @@ export function Layout() {
                     <I d={ICONES[l.icone]} />
                     {l.label}
                     {l.to === URL_A_CONFIRMER && aConfirmer > 0 && <Compteur n={aConfirmer} className="ml-auto" />}
+                    {l.to === '/paiements' && paiements > 0 && <Compteur n={paiements} label={`${paiements} paiement(s) déclaré(s) à vérifier`} className="ml-auto" />}
                     {l.to === '/clients' && agrements > 0 && <Compteur n={agrements} label={`${agrements} agrément(s) à vérifier`} className="ml-auto" />}
                   </NavLink>
                 </li>
@@ -316,7 +320,7 @@ export function Layout() {
         <div className="materiau sticky top-0 z-20 flex h-14 items-center gap-3 px-4 lg:px-8" data-defile={defile || undefined}>
           <button className="appui relative rounded-md p-1.5 text-ink hover:bg-sunken lg:hidden" onClick={() => setMenu(true)} aria-label="Ouvrir le menu" aria-expanded={menu}>
             <svg viewBox="0 0 20 20" className="size-5" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M3 5h14M3 10h14M3 15h14" /></svg>
-            {aConfirmer + agrements > 0 && <span className="absolute right-0.5 top-0.5 size-2.5 rounded-full bg-etiquette ring-2 ring-paper" aria-label={`${aConfirmer} commande(s) en ligne à confirmer`} />}
+            {aConfirmer + agrements + paiements > 0 && <span className="absolute right-0.5 top-0.5 size-2.5 rounded-full bg-etiquette ring-2 ring-paper" aria-label={`${aConfirmer} commande(s) en ligne à confirmer`} />}
           </button>
           {!livreurSeul && <Scan />}
         </div>

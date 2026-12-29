@@ -377,11 +377,54 @@ function PaiementModal({ ouvert, onClose, vente, onSaved }: { ouvert: boolean; o
 
 type Mode = '' | 'ESPÈCES' | 'MOBILE_MONEY' | 'VIREMENT' | 'CARTE';
 
+/** Paiements déclarés par les clients de la boutique : le comptable confirme en un clic, ou rejette. */
+function PaiementsDeclares({ onChange }: { onChange: () => void }) {
+  const { data, recharger } = useApi<any[]>('/paiements/declares');
+  const toast = useToast();
+  const nav = useNavigate();
+  const [envoi, setEnvoi] = useState<number | null>(null);
+  const [rejet, setRejet] = useState<any>(null);
+  if (!data || data.length === 0) return null;
+  const confirmer = async (d: any) => {
+    setEnvoi(d.id_commande);
+    try {
+      await api.post('/paiements', { id_facture: d.id_facture, montant: d.reste, mode: d.mode === 'VIREMENT' ? 'VIREMENT' : 'MOBILE_MONEY', reference_externe: d.reference });
+      toast(`Paiement de ${d.reference_commande} enregistré`);
+      recharger(); onChange();
+    } catch (e: any) { toast(e.message, 'erreur'); } finally { setEnvoi(null); }
+  };
+  return (
+    <Panel titre={`Paiements déclarés à vérifier (${data.length})`} className="mb-4">
+      <p className="mb-3 text-[13px] text-muted">Vérifiez sur le relevé Mobile Money ou bancaire que la somme est bien arrivée, puis confirmez. Une référence introuvable se rejette : le client pourra en saisir une autre.</p>
+      <TableWrap><table className="table-tp">
+        <thead><tr><th>Déclaré le</th><th>Vente</th><th>Client</th><th>Mode</th><th>Transaction</th><th className="num">À encaisser</th><th /></tr></thead>
+        <tbody>{data.map((d) => (
+          <tr key={d.id_commande}>
+            <td className="whitespace-nowrap text-muted">{dateHeure(d.date_declaration_paiement)}</td>
+            <td><button className="appui text-officine hover:underline" onClick={() => nav(`/ventes/${d.id_commande}`)}><Code>{d.reference_commande}</Code></button></td>
+            <td><span className="block max-w-[200px] truncate">{d.client}</span></td>
+            <td className="text-[13px]">{d.mode === 'VIREMENT' ? 'Virement' : 'Mobile Money'}</td>
+            <td><Code>{d.reference}</Code></td>
+            <td className="num font-medium">{montant(d.reste)}</td>
+            <td className="whitespace-nowrap text-right">
+              <Button variante="primaire" chargement={envoi === d.id_commande} onClick={() => confirmer(d)}>Confirmer</Button>{' '}
+              <Button onClick={() => setRejet(d)}>Rejeter</Button>
+            </td>
+          </tr>))}
+        </tbody></table></TableWrap>
+      <DemandeMotif ouvert={!!rejet} onClose={() => setRejet(null)} titre={`Rejeter la référence ${rejet?.reference ?? ''}`} action="Rejeter" variante="danger"
+        description="Aucun paiement n'est enregistré. La référence est effacée de la commande et le client peut en déclarer une autre."
+        onConfirm={async (motif) => { await api.post(`/paiements/declares/${rejet.id_commande}/rejeter`, { motif }); toast('Référence rejetée'); recharger(); }} />
+    </Panel>
+  );
+}
+
 export function Paiements() {
+  const { peut } = useAuth();
   const [q, setQ] = useState('');
   const [mode, setMode] = useState<Mode>('');
   const dq = useDebounce(q);
-  const { data, erreur } = useApi<any[]>(`/paiements${qs({ q: dq, mode })}`, [dq, mode]);
+  const { data, erreur, recharger } = useApi<any[]>(`/paiements${qs({ q: dq, mode })}`, [dq, mode]);
   const nav = useNavigate();
   const total = (data ?? []).filter((p) => p.statut === 'VALIDÉ').reduce((a, p) => a + p.montant, 0);
   return (
@@ -391,6 +434,7 @@ export function Paiements() {
         <Recherche valeur={q} onChange={setQ} placeholder="Référence, facture, vente, n° de transaction" />
         <Filtres<Mode> valeur={mode} onChange={setMode} options={[['', 'Tous'], ['ESPÈCES', 'Espèces'], ['MOBILE_MONEY', 'Mobile Money'], ['VIREMENT', 'Virement'], ['CARTE', 'Carte']]} />
       </div>
+      {peut('COMPTABLE') && <PaiementsDeclares onChange={recharger} />}
       {erreur && <Erreur message={erreur} />}
       <Panel flush>
         {!data ? <Chargement /> : data.length === 0 ? <Vide>Aucun paiement.</Vide> : (

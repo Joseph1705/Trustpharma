@@ -112,54 +112,73 @@ describe('boutique en ligne', () => {
     expect(n.rows[0].n).toBe(0);
   });
 
-  it('commande en ligne → vente EN_LIGNE en brouillon, confirmée puis encaissée par un vendeur', async () => {
+  it('commande en ligne sans ordonnance : confirmée tout de suite, paiement déclaré confirmé en un clic par le comptable', async () => {
     const r = await client.post('/api/boutique/commandes').send({
       ...livraison, mode_paiement_prevu: 'MOBILE_MONEY', reference_paiement_client: 'MP2612.1234',
       lignes: [{ id_produit: ids.para, quantite: 4 }, { id_produit: ids.para, quantite: 2 }],
     });
     expect(r.status).toBe(201);
-    expect(r.body).toMatchObject({ statut: 'BROUILLON', canal: 'EN_LIGNE', montant_total: 15000, reference_paiement_client: 'MP2612.1234' });
+    expect(r.body).toMatchObject({ statut: 'VALIDÉE', canal: 'EN_LIGNE', montant_total: 15000, reference_paiement_client: 'MP2612.1234' });
+    expect(r.body.facture.numero_facture).toMatch(/^FAC-/);
     expect(r.body.lignes).toHaveLength(1);
     expect(r.body.vendeur).toBeUndefined();
     ids.cmd = r.body.id_commande;
+    const j = await pool.query(`SELECT action FROM journal_audit WHERE entite = 'commande' AND id_entite = $1 ORDER BY id_journal`, [ids.cmd]);
+    expect(j.rows.map((x) => x.action)).toContain('COMMANDE_CONFIRMEE_AUTO');
 
-    // Côté gestion : visible dans les ventes en ligne, validée comme une vente normale
-    const liste = await vendeur.get('/api/ventes?canal=EN_LIGNE');
-    expect(liste.body.map((v: any) => v.id_commande)).toContain(ids.cmd);
-    // La pastille du back office la compte tant qu'elle n'est pas confirmée, pour ceux qui confirment
-    const notif = await vendeur.get('/api/notifications');
-    expect(notif.status).toBe(200);
-    expect((await magasin.get('/api/notifications')).body.commandes_en_ligne).toBeNull();
-    expect(notif.body.commandes_en_ligne).toMatchObject({ a_confirmer: 1, derniere: { id_commande: ids.cmd, reference_commande: r.body.reference_commande } });
-    expect((await agentAnonyme().get('/api/notifications')).status).toBe(401);
-    const val = await vendeur.post(`/api/ventes/${ids.cmd}/valider`);
-    expect((await vendeur.get('/api/notifications')).body.commandes_en_ligne).toMatchObject({ a_confirmer: 0, derniere: null });
-    expect(val.status).toBe(200);
-    expect(val.body.facture.numero_facture).toMatch(/^FAC-/);
-
+    // Rien à confirmer pour le vendeur ; le client ne peut plus annuler seul
+    expect((await vendeur.get('/api/notifications')).body.commandes_en_ligne).toMatchObject({ a_confirmer: 0 });
     expect((await client.post(`/api/boutique/commandes/${ids.cmd}/annuler`)).status).toBe(409);
     const pdf = await client.get(`/api/boutique/commandes/${ids.cmd}/facture.pdf`);
     expect(pdf.status).toBe(200);
     expect(pdf.headers['content-type']).toBe('application/pdf');
 
-    // Le vendeur n'encaisse pas : le comptable enregistre le paiement après contrôle
-    const paiement = { id_facture: val.body.facture.id_facture, montant: 15000, mode: 'MOBILE_MONEY', reference_externe: 'MP2612.1234' };
+    // Le comptable voit le paiement déclaré, avec le montant à encaisser
+    expect((await vendeur.get('/api/paiements/declares')).status).toBe(403);
+    expect((await compta.get('/api/notifications')).body.paiements).toEqual({ a_verifier: 1 });
+    const decl = (await compta.get('/api/paiements/declares')).body;
+    expect(decl).toHaveLength(1);
+    expect(decl[0]).toMatchObject({ id_commande: ids.cmd, mode: 'MOBILE_MONEY', reference: 'MP2612.1234', reste: 15000 });
+    const paiement = { id_facture: decl[0].id_facture, montant: decl[0].reste, mode: 'MOBILE_MONEY', reference_externe: decl[0].reference };
     expect((await vendeur.post('/api/paiements').send(paiement)).status).toBe(403);
-    const pay = await compta.post('/api/paiements').send(paiement);
-    expect(pay.status).toBe(201);
+    expect((await compta.post('/api/paiements').send(paiement)).status).toBe(201);
+    expect((await compta.get('/api/paiements/declares')).body).toHaveLength(0);
     const vue = await client.get(`/api/boutique/commandes/${ids.cmd}`);
     expect(vue.body).toMatchObject({ statut: 'PAYÉE', reste_a_payer: 0 });
     const p = await agentAnonyme().get(`/api/boutique/produits/${ids.para}`);
     expect(p.body.quantite_max).toBe(44);
   });
 
-  it('le client annule une commande non confirmée et déclare un paiement', async () => {
-    const r = await client.post('/api/boutique/commandes').send({ ...livraison, mode_paiement_prevu: 'À_LA_LIVRAISON', lignes: [{ id_produit: ids.para, quantite: 1 }] });
+  it('commande avec ordonnance : reste à confirmer par un vendeur', async () => {
+    const r = await client.post('/api/boutique/commandes').send({
+      ...livraison, mode_paiement_prevu: 'À_LA_LIVRAISON', reference_ordonnance: 'ORD-77', prescripteur: 'Dr Kabila', lignes: [{ id_produit: ids.ordo, quantite: 1 }],
+    });
+    expect(r.status).toBe(201);
+    expect(r.body.statut).toBe('BROUILLON');
+    const notif = await vendeur.get('/api/notifications');
+    expect((await magasin.get('/api/notifications')).body.commandes_en_ligne).toBeNull();
+    expect(notif.body.commandes_en_ligne).toMatchObject({ a_confirmer: 1, derniere: { id_commande: r.body.id_commande } });
+    expect((await agentAnonyme().get('/api/notifications')).status).toBe(401);
+    const val = await vendeur.post(`/api/ventes/${r.body.id_commande}/valider`);
+    expect(val.status).toBe(200);
+    expect((await vendeur.get('/api/notifications')).body.commandes_en_ligne).toMatchObject({ a_confirmer: 0, derniere: null });
+  });
+
+  it('le client annule une commande non confirmée ; le comptable rejette une référence introuvable', async () => {
+    const r = await client.post('/api/boutique/commandes').send({ ...livraison, mode_paiement_prevu: 'À_LA_LIVRAISON', reference_ordonnance: 'ORD-78', prescripteur: 'Dr Kabila', lignes: [{ id_produit: ids.ordo, quantite: 1 }] });
     const d = await client.post(`/api/boutique/commandes/${r.body.id_commande}/paiement`).send({ mode: 'VIREMENT', reference: 'VIR-889' });
     expect(d.body).toMatchObject({ mode_paiement_prevu: 'VIREMENT', reference_paiement_client: 'VIR-889' });
     const a = await client.post(`/api/boutique/commandes/${r.body.id_commande}/annuler`);
     expect(a.body.statut).toBe('ANNULÉE');
-    expect((await client.get('/api/boutique/commandes')).body).toHaveLength(2);
+    expect((await client.get('/api/boutique/commandes')).body).toHaveLength(3);
+
+    // Paiement déclaré faux sur une commande confirmée : rejeté avec motif, la référence est effacée
+    const c = await client.post('/api/boutique/commandes').send({ ...livraison, mode_paiement_prevu: 'MOBILE_MONEY', reference_paiement_client: 'FAUX-1', lignes: [{ id_produit: ids.para, quantite: 1 }] });
+    expect(c.body.statut).toBe('VALIDÉE');
+    expect((await vendeur.post(`/api/paiements/declares/${c.body.id_commande}/rejeter`).send({ motif: 'x' })).status).toBe(403);
+    expect((await compta.post(`/api/paiements/declares/${c.body.id_commande}/rejeter`).send({ motif: 'Introuvable sur le relevé' })).status).toBe(200);
+    expect((await client.get(`/api/boutique/commandes/${c.body.id_commande}`)).body.reference_paiement_client).toBeNull();
+    expect((await compta.get('/api/paiements/declares')).body).toHaveLength(0);
   });
 
   it('un client ne voit pas les commandes d’un autre', async () => {

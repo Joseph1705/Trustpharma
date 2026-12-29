@@ -102,6 +102,7 @@ export function Commande() {
   const [ref, setRef] = useState('');
   const [mode, setMode] = useState<'MOBILE_MONEY' | 'VIREMENT'>('MOBILE_MONEY');
   const [action, setAction] = useState<string | null>(null);
+  const [payerADistance, setPayerADistance] = useState(false);
   const [erreurAction, setErreurAction] = useState<string | null>(null);
   if (!pret) return null;
   if (!compte) return <Navigate to="/connexion" replace />;
@@ -120,7 +121,15 @@ export function Commande() {
       {params.get('nouvelle') && c.statut === 'BROUILLON' && (
         <div className="apparait mb-5 rounded-2xl bg-conforme-soft px-5 py-4 text-conforme" role="status">
           <div className="font-semibold">Merci, votre commande est enregistrée.</div>
-          Notre équipe la vérifie et la confirme ; la facture apparaîtra ici dès la confirmation.
+          Elle contient un produit sur ordonnance : notre équipe vérifie l’ordonnance, puis la facture apparaîtra ici.
+        </div>
+      )}
+      {params.get('nouvelle') && c.statut === 'VALIDÉE' && (
+        <div className="apparait mb-5 rounded-2xl bg-conforme-soft px-5 py-4 text-conforme" role="status">
+          <div className="font-semibold">Merci, votre commande est confirmée.</div>
+          Votre facture est disponible ci-contre. {c.mode_paiement_prevu === 'À_LA_LIVRAISON'
+            ? 'Vous réglerez au livreur à la réception.'
+            : c.reference_paiement_client ? 'Nous vérifions votre paiement ; le statut passera à « Payée ».' : 'Indiquez ci-contre le n° de votre transaction une fois le paiement fait.'}
         </div>
       )}
       <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -179,7 +188,14 @@ export function Commande() {
             <div className="text-muted">{MODES[c.mode_paiement_prevu] ?? '—'}{c.reference_paiement_client && <> · réf. <span className="font-mono">{c.reference_paiement_client}</span></>}</div>
             {c.reference_ordonnance && <><div className="mt-3 font-medium">Ordonnance</div><div className="text-muted">{c.reference_ordonnance} · {c.prescripteur}</div></>}
           </div>
-          {!['ANNULÉE', 'PAYÉE'].includes(c.statut) && (
+          {!['ANNULÉE', 'PAYÉE'].includes(c.statut) && c.mode_paiement_prevu === 'À_LA_LIVRAISON' && !payerADistance && (
+            <div className="flex flex-col gap-2 rounded-2xl border border-line p-5 text-[14.5px]">
+              <div className="font-medium">Paiement à la livraison</div>
+              <p className="text-muted">Rien à faire maintenant : vous réglez {prix(c.facture?.montant_ttc ?? c.montant_total)} au livreur, en espèces ou par Mobile Money, à la réception du colis.</p>
+              <button type="button" className="self-start text-[13.5px] text-officine hover:underline" onClick={() => setPayerADistance(true)}>Je préfère payer maintenant par Mobile Money ou virement</button>
+            </div>
+          )}
+          {!['ANNULÉE', 'PAYÉE'].includes(c.statut) && (c.mode_paiement_prevu !== 'À_LA_LIVRAISON' || payerADistance) && (
             <form className="flex flex-col gap-3 rounded-2xl border border-line p-5"
               onSubmit={(e) => { e.preventDefault(); agir('paiement', () => api.post(`/commandes/${c.id_commande}/paiement`, { mode, reference: ref })); }}>
               <div className="font-medium">{c.reference_paiement_client ? 'Corriger le paiement déclaré' : 'J’ai payé à distance'}</div>

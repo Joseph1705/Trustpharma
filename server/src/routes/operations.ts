@@ -9,6 +9,7 @@ import * as stock from '../services/stock.js';
 import * as ventes from '../services/ventes.js';
 import * as livraisons from '../services/livraisons.js';
 import { tableauDeBord } from '../services/dashboard.js';
+import { journaliser } from '../audit.js';
 import { analyseStock, HYPOTHESES_DEFAUT } from '../services/analyse.js';
 import { etiquetteLotPdf, factureVentePdf } from '../pdf.js';
 
@@ -214,7 +215,11 @@ operationsRouter.get('/notifications', async (req, res) => {
     ? await one<{ a_verifier: number }>(getPool(), `SELECT COUNT(*)::int AS a_verifier FROM client
         WHERE numero_agrement IS NOT NULL AND NOT agrement_verifie AND compte_actif`)
     : null;
-  if (!pour('VENDEUR', 'RESPONSABLE')) return res.json({ commandes_en_ligne: null, agrements });
+  const paiements = pour('COMPTABLE')
+    ? await one<{ a_verifier: number }>(getPool(), `SELECT COUNT(*)::int AS a_verifier FROM commande c JOIN facture f ON f.id_commande = c.id_commande
+        WHERE c.reference_paiement_client IS NOT NULL AND f.statut IN ('ÉMISE', 'PARTIELLEMENT_PAYÉE')`)
+    : null;
+  if (!pour('VENDEUR', 'RESPONSABLE')) return res.json({ commandes_en_ligne: null, agrements, paiements });
   const r = await one<{ a_confirmer: number; derniere: any }>(getPool(), `
     SELECT COUNT(*)::int AS a_confirmer,
            (SELECT json_build_object('id_commande', c2.id_commande, 'reference_commande', c2.reference_commande, 'date_commande', c2.date_commande,
@@ -223,7 +228,7 @@ operationsRouter.get('/notifications', async (req, res) => {
              WHERE c2.canal = 'EN_LIGNE' AND c2.statut = 'BROUILLON'
              ORDER BY c2.id_commande DESC LIMIT 1) AS derniere
     FROM commande c WHERE c.canal = 'EN_LIGNE' AND c.statut = 'BROUILLON'`);
-  res.json({ commandes_en_ligne: r, agrements });
+  res.json({ commandes_en_ligne: r, agrements, paiements });
 });
 operationsRouter.get('/ventes/fefo', async (req, res) => {
   const d = parse(z.object({ produit: z.coerce.number().int().positive(), quantite: qte }), req.query);
@@ -273,6 +278,29 @@ operationsRouter.post('/paiements', requireRole('COMPTABLE'), async (req, res) =
     reference_externe: texteOpt(100),
   }), req.body);
   res.status(201).json(await tx((c) => ventes.enregistrerPaiement(c, d, uid(req))));
+});
+// Paiements déclarés par les clients de la boutique (Mobile Money, virement), en attente du contrôle du comptable.
+const SQL_DECLARES = `
+  SELECT c.id_commande, c.reference_commande, c.mode_paiement_prevu AS mode, c.reference_paiement_client AS reference,
+         c.date_declaration_paiement, f.id_facture, f.numero_facture, f.montant_ttc,
+         f.montant_ttc - COALESCE((SELECT SUM(p.montant) FROM paiement p WHERE p.id_facture = f.id_facture AND p.statut = 'VALIDÉ'), 0) AS reste,
+         COALESCE(cl.raison_sociale, NULLIF(concat_ws(' ', cl.prenom, cl.nom), ''), 'Client') AS client
+  FROM commande c JOIN facture f ON f.id_commande = c.id_commande LEFT JOIN client cl ON cl.id_client = c.id_client
+  WHERE c.reference_paiement_client IS NOT NULL AND f.statut IN ('ÉMISE', 'PARTIELLEMENT_PAYÉE')`;
+operationsRouter.get('/paiements/declares', requireRole('COMPTABLE'), async (_req, res) => {
+  res.json(await many(getPool(), `${SQL_DECLARES} ORDER BY c.date_declaration_paiement`));
+});
+// La référence ne correspond à aucun encaissement : on l'efface, le client pourra en saisir une autre.
+operationsRouter.post('/paiements/declares/:id/rejeter', requireRole('COMPTABLE'), async (req, res) => {
+  const d = parse(z.object({ motif }), req.body);
+  const id = idParam(req.params.id);
+  await tx(async (c) => {
+    const r = await one(c, `UPDATE commande SET reference_paiement_client = NULL, date_declaration_paiement = NULL
+      WHERE id_commande = $1 AND reference_paiement_client IS NOT NULL RETURNING reference_paiement_client`, [id]);
+    if (!r) throw notFound('Aucun paiement déclaré sur cette commande');
+    await journaliser(c, uid(req), 'PAIEMENT_DECLARE_REJETE', 'commande', id, { motif: d.motif });
+  });
+  res.json({ ok: true });
 });
 // Correction d'un paiement saisi par erreur : réservée au responsable, motif obligatoire, tracée.
 operationsRouter.post('/paiements/:id/annuler', requireRole('RESPONSABLE'), async (req, res) => {
