@@ -32,37 +32,29 @@ const ICONES = {
 
 const URL_A_CONFIRMER = '/ventes?canal=EN_LIGNE&statut=BROUILLON';
 
+export type Tache = { cle: string; lien: string; n: number; libelle: string };
+
 /**
- * Commandes de la boutique en ligne à confirmer : interrogé toutes les 30 s et au retour sur l'onglet.
- * Une notification apparaît quand le nombre augmente ; le titre de l'onglet porte le compteur.
+ * Ce que le profil connecté a à faire (commandes à confirmer, colis à préparer, paiements à encaisser…) :
+ * interrogé toutes les 30 s et au retour sur l'onglet. Une alerte apparaît quand un nombre augmente ;
+ * le titre de l'onglet porte le total.
  */
-function useCommandesEnLigne() {
-  const [nb, setNb] = useState(0);
-  const [agrements, setAgrements] = useState(0);
-  const [paiements, setPaiements] = useState(0);
-  const precedent = useRef<number | null>(null);
+export function useTaches() {
+  const [taches, setTaches] = useState<Tache[]>([]);
+  const precedent = useRef<Record<string, number> | null>(null);
   const notifier = useToast();
   useEffect(() => {
     let vivant = true;
     const verifier = async () => {
       try {
-        const r = await api.get<{
-          commandes_en_ligne: { a_confirmer: number; derniere: { reference_commande: string; client: string } | null } | null;
-          agrements: { a_verifier: number } | null;
-          paiements?: { a_verifier: number; a_remettre?: number } | null;
-        }>('/notifications');
+        const r = await api.get<{ taches?: Tache[] }>('/notifications');
         if (!vivant) return;
-        setAgrements(r.agrements?.a_verifier ?? 0);
-        setPaiements((r.paiements?.a_verifier ?? 0) + (r.paiements?.a_remettre ?? 0));
-        // Pastille réservée à ceux qui confirment les commandes en ligne (vendeur, responsable)
-        if (!r.commandes_en_ligne) return;
-        const { a_confirmer, derniere } = r.commandes_en_ligne;
-        if (precedent.current != null && a_confirmer > precedent.current && derniere) {
-          const n = a_confirmer - precedent.current;
-          notifier(n > 1 ? `${n} nouvelles commandes en ligne à confirmer` : `Nouvelle commande en ligne : ${derniere.reference_commande} (${derniere.client})`, 'nouveau', URL_A_CONFIRMER);
+        const liste = r.taches ?? [];
+        if (precedent.current) {
+          for (const t of liste) if (t.n > (precedent.current[t.cle] ?? 0)) notifier(`À faire : ${t.libelle}`, 'nouveau', t.lien);
         }
-        precedent.current = a_confirmer;
-        setNb(a_confirmer);
+        precedent.current = Object.fromEntries(liste.map((t) => [t.cle, t.n]));
+        setTaches(liste);
       } catch { /* hors ligne ou session expirée : on réessaiera */ }
     };
     verifier();
@@ -71,11 +63,12 @@ function useCommandesEnLigne() {
     document.addEventListener('visibilitychange', auRetour);
     return () => { vivant = false; clearInterval(t); document.removeEventListener('visibilitychange', auRetour); };
   }, []);
+  const total = taches.reduce((a, t) => a + t.n, 0);
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\) /, '');
-    document.title = nb > 0 ? `(${nb}) ${base}` : base;
-  }, [nb]);
-  return { aConfirmer: nb, agrements, paiements };
+    document.title = total > 0 ? `(${total}) ${base}` : base;
+  }, [total]);
+  return { taches, total };
 }
 
 /** Pastille jaune de comptage, comme l'étiquette de lot. */
@@ -237,7 +230,7 @@ export function Layout() {
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
   const { tiroir, voile, handlers } = useGlisserPourFermer(menu, () => setMenu(false));
-  const { aConfirmer, agrements, paiements } = useCommandesEnLigne();
+  const { taches, total } = useTaches();
   const filtreEnLigne = new URLSearchParams(loc.search).get('canal') === 'EN_LIGNE';
   // Échap ferme le menu mobile
   useEffect(() => {
@@ -277,9 +270,7 @@ export function Layout() {
                   >
                     <I d={ICONES[l.icone]} />
                     {l.label}
-                    {l.to === URL_A_CONFIRMER && aConfirmer > 0 && <Compteur n={aConfirmer} className="ml-auto" />}
-                    {l.to === '/paiements' && paiements > 0 && <Compteur n={paiements} label={`${paiements} paiement(s) à vérifier ou à recevoir des livreurs`} className="ml-auto" />}
-                    {l.to === '/clients' && agrements > 0 && <Compteur n={agrements} label={`${agrements} agrément(s) à vérifier`} className="ml-auto" />}
+                    {taches.filter((t) => t.lien === l.to).map((t) => <Compteur key={t.cle} n={t.n} label={t.libelle} className="ml-auto" />)}
                   </NavLink>
                 </li>
               ))}
@@ -320,7 +311,7 @@ export function Layout() {
         <div className="materiau sticky top-0 z-20 flex h-14 items-center gap-3 px-4 lg:px-8" data-defile={defile || undefined}>
           <button className="appui relative rounded-md p-1.5 text-ink hover:bg-sunken lg:hidden" onClick={() => setMenu(true)} aria-label="Ouvrir le menu" aria-expanded={menu}>
             <svg viewBox="0 0 20 20" className="size-5" stroke="currentColor" strokeWidth="1.8" aria-hidden><path d="M3 5h14M3 10h14M3 15h14" /></svg>
-            {aConfirmer + agrements + paiements > 0 && <span className="absolute right-0.5 top-0.5 size-2.5 rounded-full bg-etiquette ring-2 ring-paper" aria-label={`${aConfirmer} commande(s) en ligne à confirmer`} />}
+            {total > 0 && <span className="absolute right-0.5 top-0.5 size-2.5 rounded-full bg-etiquette ring-2 ring-paper" aria-label={`${total} tâche(s) à faire`} />}
           </button>
           {!livreurSeul && <Scan />}
         </div>

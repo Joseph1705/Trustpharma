@@ -208,6 +208,61 @@ operationsRouter.get('/ventes', async (req, res) => {
  * Pastilles du back office, chacune pour le rôle qui peut agir :
  * commandes en ligne à confirmer (vendeur, responsable), agréments à vérifier (responsable).
  */
+/** Ventes à livrer (boutique en ligne ou canal livraison) pour lesquelles le magasinier n'a pas encore préparé de colis. */
+const SQL_A_PREPARER = `
+  FROM commande c LEFT JOIN client cl USING (id_client)
+  WHERE c.canal IN ('EN_LIGNE', 'LIVRAISON') AND c.statut IN ('VALIDÉE', 'PARTIELLEMENT_PAYÉE', 'PAYÉE')
+    AND NOT EXISTS (SELECT 1 FROM livraison l WHERE l.id_commande = c.id_commande)`;
+
+type Tache = { cle: string; lien: string; n: number; libelle: string };
+/** Ce que chaque profil a à faire maintenant : une pastille par entrée du menu, et une alerte quand le nombre augmente. */
+async function tachesDe(u: NonNullable<Express.Request['user']>): Promise<Tache[]> {
+  const db = getPool();
+  const a = (...roles: string[]) => u.roles.includes('ADMINISTRATEUR') || roles.some((x) => u.roles.includes(x as any));
+  const n = async (sql: string, params: unknown[] = []) => (await one<{ n: number }>(db, `SELECT COUNT(*)::int AS n ${sql}`, params))!.n;
+  const t: Tache[] = [];
+  const ajouter = (cle: string, lien: string, nb: number, libelle: (k: number) => string) => { if (nb > 0) t.push({ cle, lien, n: nb, libelle: libelle(nb) }); };
+  if (livreurSeul(u)) {
+    ajouter('livraisons_confiees', '/livraisons', await n(`FROM livraison WHERE statut = 'EXPÉDIÉE' AND id_livreur = $1`, [u.id]),
+      (k) => `${k} colis à livrer`);
+    return t;
+  }
+  if (a('VENDEUR', 'RESPONSABLE'))
+    ajouter('commandes_en_ligne', '/ventes?canal=EN_LIGNE&statut=BROUILLON', await n(`FROM commande WHERE canal = 'EN_LIGNE' AND statut = 'BROUILLON'`),
+      (k) => `${k} commande(s) en ligne avec ordonnance à confirmer`);
+  if (a('MAGASINIER')) {
+    const prep = await n(SQL_A_PREPARER);
+    const enCours = await n(`FROM livraison WHERE statut IN ('EN_PRÉPARATION', 'ÉCHEC')`);
+    ajouter('livraisons_a_preparer', '/livraisons', prep + enCours, () =>
+      [prep && `${prep} colis à préparer`, enCours && `${enCours} à remettre à un livreur`].filter(Boolean).join(' · '));
+  }
+  if (a('COMPTABLE')) {
+    const decl = await n(`FROM commande c JOIN facture f ON f.id_commande = c.id_commande
+      WHERE c.reference_paiement_client IS NOT NULL AND f.statut IN ('ÉMISE', 'PARTIELLEMENT_PAYÉE')`);
+    const rem = await n(`FROM livraison WHERE montant_encaisse IS NOT NULL AND id_paiement_remise IS NULL`);
+    ajouter('paiements', '/paiements', decl + rem, () =>
+      [decl && `${decl} paiement(s) déclaré(s) à vérifier`, rem && `${rem} encaissement(s) à recevoir des livreurs`].filter(Boolean).join(' · '));
+  }
+  if (a('RESPONSABLE')) {
+    ajouter('reclamations', '/reclamations', await n(`FROM reclamation WHERE statut = 'OUVERTE'`), (k) => `${k} réclamation(s) à trancher`);
+    ajouter('agrements', '/clients', await n(`FROM client WHERE numero_agrement IS NOT NULL AND NOT agrement_verifie AND compte_actif`),
+      (k) => `${k} agrément(s) à vérifier`);
+  }
+  if (a('RESPONSABLE_ACHATS'))
+    ajouter('sous_seuil', '/produits', await n(`FROM v_stock_produit WHERE actif AND stock_utilisable <= GREATEST(seuil_min, COALESCE(seuil_reappro, 0))`),
+      (k) => `${k} produit(s) sous le seuil, à commander`);
+  return t;
+}
+
+/** Ventes à livrer sans colis préparé : la file de travail du magasinier. */
+operationsRouter.get('/livraisons/a-preparer', requireRole('MAGASINIER'), async (_req, res) => {
+  res.json(await many(getPool(), `
+    SELECT c.id_commande, c.reference_commande, c.date_commande, c.canal, c.statut, c.adresse_livraison, c.mode_paiement_prevu,
+           COALESCE(cl.raison_sociale, NULLIF(concat_ws(' ', cl.prenom, cl.nom), ''), 'Client') AS client,
+           (SELECT COALESCE(SUM(quantite), 0)::int FROM ligne_commande lc WHERE lc.id_commande = c.id_commande) AS nb_unites
+    ${SQL_A_PREPARER} ORDER BY c.date_commande`));
+});
+
 operationsRouter.get('/notifications', async (req, res) => {
   const r0 = req.user!.roles;
   const pour = (...roles: string[]) => r0.includes('ADMINISTRATEUR') || roles.some((x) => r0.includes(x as any));
@@ -221,7 +276,8 @@ operationsRouter.get('/notifications', async (req, res) => {
     : null;
   if (paiements) paiements.a_remettre = (await one<{ n: number }>(getPool(), `SELECT COUNT(*)::int AS n FROM livraison
       WHERE montant_encaisse IS NOT NULL AND id_paiement_remise IS NULL`))!.n;
-  if (!pour('VENDEUR', 'RESPONSABLE')) return res.json({ commandes_en_ligne: null, agrements, paiements });
+  const taches = await tachesDe(req.user!);
+  if (!pour('VENDEUR', 'RESPONSABLE')) return res.json({ commandes_en_ligne: null, agrements, paiements, taches });
   const r = await one<{ a_confirmer: number; derniere: any }>(getPool(), `
     SELECT COUNT(*)::int AS a_confirmer,
            (SELECT json_build_object('id_commande', c2.id_commande, 'reference_commande', c2.reference_commande, 'date_commande', c2.date_commande,
@@ -230,7 +286,7 @@ operationsRouter.get('/notifications', async (req, res) => {
              WHERE c2.canal = 'EN_LIGNE' AND c2.statut = 'BROUILLON'
              ORDER BY c2.id_commande DESC LIMIT 1) AS derniere
     FROM commande c WHERE c.canal = 'EN_LIGNE' AND c.statut = 'BROUILLON'`);
-  res.json({ commandes_en_ligne: r, agrements, paiements });
+  res.json({ commandes_en_ligne: r, agrements, paiements, taches });
 });
 operationsRouter.get('/ventes/fefo', async (req, res) => {
   const d = parse(z.object({ produit: z.coerce.number().int().positive(), quantite: qte }), req.query);

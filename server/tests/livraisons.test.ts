@@ -59,6 +59,12 @@ describe('suivi des livraisons', () => {
     expect((await magasin.post(`/api/ventes/${brouillon.body.id_commande}/livraison`).send({})).status).toBe(409);
     // La commande en ligne sans ordonnance est confirmée dès sa création
     expect((await vendeur.get(`/api/ventes/${ids.cmd}`)).body.statut).toBe('VALIDÉE');
+    // Le magasinier est prévenu : la vente apparaît dans sa file « à préparer »
+    expect((await magasin.get('/api/livraisons/a-preparer')).body.map((v: any) => v.id_commande)).toEqual([ids.cmd]);
+    expect((await livreur.get('/api/livraisons/a-preparer')).status).toBe(403);
+    expect((await magasin.get('/api/notifications')).body.taches).toEqual([
+      { cle: 'livraisons_a_preparer', lien: '/livraisons', n: 1, libelle: '1 colis à préparer' }]);
+    expect((await vendeur.get('/api/notifications')).body.taches.map((t: any) => t.cle)).not.toContain('livraisons_a_preparer');
     // Le magasinier prépare : ni le vendeur, ni les achats, ni le livreur ne créent la livraison
     for (const a of [achats, vendeur, livreur]) expect((await a.post(`/api/ventes/${ids.cmd}/livraison`).send({})).status).toBe(403);
     const r = await magasin.post(`/api/ventes/${ids.cmd}/livraison`).send({});
@@ -85,7 +91,11 @@ describe('suivi des livraisons', () => {
     const idVendeur = (await pool.query(`SELECT id_utilisateur FROM utilisateur WHERE login = 'vendeur'`)).rows[0].id_utilisateur;
     expect((await statut(magasin, { statut: 'EXPÉDIÉE', id_livreur: idVendeur })).status).toBe(422);
     expect((await magasin.get('/api/livreurs')).body.map((u: any) => u.login)).toEqual(expect.arrayContaining(['livreur', 'livreur2']));
+    expect((await magasin.get('/api/notifications')).body.taches[0]).toMatchObject({ n: 1, libelle: '1 à remettre à un livreur' });
     expect((await statut(magasin, { statut: 'EXPÉDIÉE', id_livreur: ids.livreur })).status).toBe(200);
+    expect((await magasin.get('/api/notifications')).body.taches).toEqual([]);
+    expect((await livreur.get('/api/notifications')).body.taches).toEqual([{ cle: 'livraisons_confiees', lien: '/livraisons', n: 1, libelle: '1 colis à livrer' }]);
+    expect((await livreur2.get('/api/notifications')).body.taches).toEqual([]);
 
     // Le livreur ne voit que ses livraisons, et rien d'autre du logiciel
     expect((await livreur.get('/api/livraisons')).body.map((l: any) => l.id_commande)).toEqual([ids.cmd]);
@@ -170,6 +180,8 @@ describe('analyse des stocks', () => {
   it('le comptable confirme l’argent remis par le livreur ; un écart est tracé', async () => {
     for (const a of [livreur2, vendeur, magasin]) expect((await a.get('/api/encaissements-livreurs')).status).toBe(403);
     expect((await compta.get('/api/notifications')).body.paiements).toMatchObject({ a_remettre: 1 });
+    expect((await compta.get('/api/notifications')).body.taches).toEqual([
+      { cle: 'paiements', lien: '/paiements', n: 1, libelle: '1 encaissement(s) à recevoir des livreurs' }]);
     const liste = (await compta.get('/api/encaissements-livreurs')).body;
     expect(liste).toHaveLength(1);
     expect(liste[0]).toMatchObject({ id_commande: ids.cmd, livreur: 'livreur2', montant_encaisse: 25000, mode_encaissement: 'ESPÈCES' });

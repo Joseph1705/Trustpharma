@@ -31,6 +31,26 @@ function InfoBulle({ active, payload }: any) {
   );
 }
 
+/** Ce que le profil connecté a à faire maintenant, avec un lien direct vers chaque tâche. */
+function AFaire() {
+  const { data } = useApi<{ taches?: { cle: string; lien: string; n: number; libelle: string }[] }>('/notifications');
+  const taches = data?.taches ?? [];
+  if (!data) return null;
+  return (
+    <section className="mb-5 rounded-lg border border-line bg-paper p-4" aria-label="À faire">
+      <div className="mb-2 text-[13.5px] font-semibold">À faire maintenant</div>
+      {taches.length === 0 ? <p className="text-[13px] text-muted">Rien en attente pour vous.</p> : (
+        <ul className="flex flex-wrap gap-2">
+          {taches.map((t) => (
+            <li key={t.cle}><Link to={t.lien} className="appui inline-flex items-center gap-2 rounded-full border border-line px-3 py-1.5 text-[13px] hover:border-officine hover:text-officine">
+              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-etiquette px-1.5 text-[11.5px] font-semibold tabular-nums text-etiquette-ink">{t.n}</span>{t.libelle}
+            </Link></li>))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function Dashboard() {
   const [periode, setPeriode] = useState<Periode>('30');
   const au = today();
@@ -50,6 +70,7 @@ export function Dashboard() {
         sousTitre={`Du ${date(du)} au ${date(au)}`}
         actions={<Filtres<Periode> valeur={periode} onChange={setPeriode} options={[['7', '7 jours'], ['30', '30 jours'], ['90', '90 jours']]} />}
       />
+      <AFaire />
 
       <section className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-4">
         <Indicateur label="Chiffre d’affaires" valeur={montant(d.kpi.chiffre_affaires)} detail="Ventes validées sur la période" />

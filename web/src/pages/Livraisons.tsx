@@ -18,13 +18,50 @@ export const MOTIFS: Record<string, string> = {
 
 type FiltreLiv = '' | 'EN_PRÉPARATION' | 'EXPÉDIÉE' | 'ÉCHEC' | 'LIVRÉE';
 
+/** File de travail du magasinier : ventes à livrer dont le colis n'est pas encore préparé. */
+function APreparer({ onChange }: { onChange: () => void }) {
+  const { data, recharger } = useApi<any[]>('/livraisons/a-preparer');
+  const toast = useToast();
+  const nav = useNavigate();
+  const [envoi, setEnvoi] = useState<number | null>(null);
+  if (!data || data.length === 0) return null;
+  const preparer = async (v: any) => {
+    setEnvoi(v.id_commande);
+    try {
+      const r = await api.post(`/ventes/${v.id_commande}/livraison`, {});
+      toast(`Livraison ${r.reference} créée : remettez le colis à un livreur`);
+      recharger(); onChange();
+    } catch (e: any) { toast(e.message, 'erreur'); } finally { setEnvoi(null); }
+  };
+  return (
+    <Panel titre={`Colis à préparer (${data.length})`} className="mb-4">
+      <p className="mb-3 text-[13px] text-muted">Ventes confirmées à livrer. Préparez le colis, puis remettez-le à un livreur depuis la liste ci-dessous.</p>
+      <TableWrap><table className="table-tp">
+        <thead><tr><th>Vente</th><th>Commandée le</th><th>Client</th><th>Adresse</th><th className="num">Unités</th><th>Paiement</th><th /></tr></thead>
+        <tbody>{data.map((v) => (
+          <tr key={v.id_commande}>
+            <td><button className="appui text-officine hover:underline" onClick={() => nav(`/ventes/${v.id_commande}`)}><Code>{v.reference_commande}</Code></button></td>
+            <td className="whitespace-nowrap text-muted">{dateHeure(v.date_commande)}</td>
+            <td><span className="block max-w-[180px] truncate">{v.client}</span></td>
+            <td><span className="block max-w-[240px] truncate text-[13px] text-muted">{v.adresse_livraison ?? '—'}</span></td>
+            <td className="num">{nombre(v.nb_unites)}</td>
+            <td className="text-[13px]">{v.statut === 'PAYÉE' ? 'Payée' : v.mode_paiement_prevu === 'À_LA_LIVRAISON' ? 'À la livraison' : 'À encaisser'}</td>
+            <td className="text-right"><Button variante="primaire" chargement={envoi === v.id_commande} onClick={() => preparer(v)}>Préparer la livraison</Button></td>
+          </tr>))}
+        </tbody></table></TableWrap>
+    </Panel>
+  );
+}
+
 export function Livraisons() {
   const [statut, setStatut] = useState<FiltreLiv>('');
-  const { data, erreur } = useApi<any[]>(`/livraisons${qs({ statut })}`, [statut]);
+  const { data, erreur, recharger } = useApi<any[]>(`/livraisons${qs({ statut })}`, [statut]);
   const nav = useNavigate();
+  const { peut } = useAuth();
   return (
     <>
       <PageHeader titre="Livraisons" sousTitre="Créées depuis une vente validée ; le client remet son code de confirmation au livreur" />
+      {peut('MAGASINIER') && <APreparer onChange={recharger} />}
       <div className="mb-3"><Filtres<FiltreLiv> valeur={statut} onChange={setStatut}
         options={[['', 'En cours'], ['EN_PRÉPARATION', 'En préparation'], ['EXPÉDIÉE', 'Expédiées'], ['ÉCHEC', 'Échecs'], ['LIVRÉE', 'Livrées']]} /></div>
       {erreur && <Erreur message={erreur} />}
