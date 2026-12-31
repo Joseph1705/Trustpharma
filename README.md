@@ -11,7 +11,7 @@ de conception « TrustPharma — Document de conception du MVP » v1.0 (21 novem
 
 | Module | Fonctionnalités |
 |---|---|
-| Utilisateurs et rôles | Connexion (cookie httpOnly, mots de passe hachés bcrypt, limitation des tentatives), 5 rôles : Administrateur, Responsable achats, Magasinier, Vendeur, Responsable. Droits vérifiés côté serveur. |
+| Utilisateurs et rôles | Connexion (cookie httpOnly, mots de passe hachés bcrypt, limitation des tentatives), 7 rôles : Administrateur, Responsable achats, Magasinier, Livreur, Comptable, Vendeur, Responsable. Droits vérifiés côté serveur. |
 | Référentiel | Catégories (ANL, ATB…), formes (CP, GE…), laboratoires, produits. Code `CAT-MOLE-DOSE-FORME[-VAR]` généré par le serveur et **figé** (trigger PostgreSQL). |
 | Fournisseurs | Code `FOU-NOM-NN`, association produit–fournisseur avec prix d’achat de référence. |
 | Clients | `CLI-B2B-NNNN` (officines, n° d’agrément) et `CLI-B2C-NNNN`. |
@@ -35,10 +35,10 @@ Application séparée (`boutique/`), servie par la même API sous **`/boutique/`
 | Panier, commande avec adresse et téléphone de livraison | La commande devient une **vente `EN_LIGNE` en brouillon**, signée par le compte technique `boutique-en-ligne` (désactivé) |
 | Ordonnance (référence + prescripteur) exigée pour les produits sur ordonnance ; stupéfiants réservés aux officines agréées | Mêmes contrôles que la vente au comptoir (règle 14) ; stock vérifié à la commande |
 | Suivi : reçue → confirmée et facturée → payée ; facture PDF ; annulation tant que non confirmée | « Valider et facturer » prélève les lots en FEFO et émet la facture ; filtre « Boutique en ligne » dans Ventes |
-| Paiement : à la livraison, Mobile Money ou virement (n° de transaction déclaré) | Le vendeur vérifie la transaction puis enregistre le paiement (mode et référence préremplis) |
+| Paiement : à la livraison, Mobile Money ou virement (n° de transaction déclaré) | Le comptable vérifie la transaction puis enregistre le paiement (mode et référence préremplis) |
 
 Le paiement en ligne n’est **pas** relié à un opérateur (Mobile Money, carte) : il faudrait un contrat et des identifiants
-marchands. Le client déclare sa référence, un vendeur la contrôle. Sessions client et personnel sont séparées (cookies et jetons distincts) ;
+marchands. Le client déclare sa référence, le comptable la contrôle. Sessions client et personnel sont séparées (cookies et jetons distincts) ;
 connexion et inscription limitées en tentatives. Images : JPEG, PNG ou WebP, 2 Mo maximum, type vérifié sur les octets, stockées en base
 (table `produit_image`, incluses dans les sauvegardes).
 
@@ -76,7 +76,7 @@ cd server && DATABASE_URL=postgresql://user:motdepasse@localhost:5432/trustpharm
 cd web && VITE_DEMO=true npm run dev
 ```
 
-Ouvrir http://localhost:5173. Comptes de démonstration : `admin`, `achats`, `magasin`, `vendeur`, `direction`,
+Ouvrir http://localhost:5173. Comptes de démonstration : `admin`, `achats`, `magasin`, `livreur`, `compta`, `vendeur`, `direction`,
 mot de passe `TrustPharma2026!` (démo uniquement ; changez-le via `SEED_PASSWORD`). Toutes les données de démonstration sont fictives.
 
 ## Tests
@@ -85,10 +85,10 @@ mot de passe `TrustPharma2026!` (démo uniquement ; changez-le via `SEED_PASSWOR
 cd server && TP_TEST_DATABASE_URL=postgresql://user:motdepasse@localhost:5432/trustpharma_test npm test
 ```
 
-42 tests sur une vraie base PostgreSQL (la base de test est vidée à chaque exécution) : codification, recherche par code, scénario end-to-end
+52 tests sur une vraie base PostgreSQL (la base de test est vidée à chaque exécution) : codification, recherche par code, scénario end-to-end
 de la section 9, FEFO, ordonnances, lots bloqués/rappelés/périmés, stock insuffisant sans écriture partielle,
 annulation par contre-mouvements, immuabilité, références parallèles, validations concurrentes,
-entrepôts, images produit, boutique en ligne (comptes, catalogue, commande, contrôles, cloisonnement entre clients).
+entrepôts, images produit, boutique en ligne (comptes, catalogue, commande, contrôles, cloisonnement entre clients), livraisons et réclamations.
 
 Parcours dans l’interface (Playwright ; démo chargée, API et interface lancées) :
 
