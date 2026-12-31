@@ -29,7 +29,8 @@ function erreurPg(e: any): HttpError | null {
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 'loopback');
+  // Nombre de proxys devant l'API (hébergeur) ; par défaut, seul un proxy local est cru.
+  app.set('trust proxy', Number(process.env.TRUST_PROXY) || 'loopback');
   app.use(helmet({ contentSecurityPolicy: false }));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());

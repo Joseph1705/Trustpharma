@@ -254,21 +254,36 @@ export async function seed(pool: pg.Pool) {
   return { utilisateurs: Object.keys(users), produits: produits.length };
 }
 
-async function main() {
-  const pool = getPool();
-  if (process.argv.includes('--reset')) {
-    await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-  }
-  await migrate(pool);
+/** Charge la démo dans une base déjà migrée. */
+export async function chargerDemo(pool: pg.Pool) {
   // Démo uniquement : les triggers d'immuabilité sont suspendus le temps d'antidater les mouvements.
   await pool.query('ALTER TABLE mouvement_stock DISABLE TRIGGER mouvement_immuable');
   await pool.query('ALTER TABLE affectation_lot DISABLE TRIGGER affectation_immuable');
   try {
-    const r = await seed(pool);
-    console.log(`Démo chargée : ${r.produits} produits. Comptes : ${r.utilisateurs.join(', ')} — mot de passe : ${MOT_DE_PASSE_DEMO}`);
+    return await seed(pool);
   } finally {
     await pool.query('ALTER TABLE mouvement_stock ENABLE TRIGGER mouvement_immuable');
     await pool.query('ALTER TABLE affectation_lot ENABLE TRIGGER affectation_immuable');
+  }
+}
+
+/** Démo en ligne (DEMO_AUTO=true) : remplit la base au premier démarrage, jamais ensuite. */
+export async function chargerDemoSiVide(pool: pg.Pool) {
+  const { n } = await one(pool, 'SELECT (SELECT COUNT(*) FROM produit)::int + (SELECT COUNT(*) FROM utilisateur WHERE actif)::int AS n');
+  if (n > 0) return;
+  if ((process.env.SEED_PASSWORD ?? '').length < 10) throw new Error('DEMO_AUTO demande SEED_PASSWORD (10 caractères minimum) : le mot de passe par défaut est public');
+  const r = await chargerDemo(pool);
+  console.log(`Démo chargée : ${r.produits} produits.`);
+}
+
+async function main() {
+  const pool = getPool();
+  try {
+    if (process.argv.includes('--reset')) await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+    await migrate(pool);
+    const r = await chargerDemo(pool);
+    console.log(`Démo chargée : ${r.produits} produits. Comptes : ${r.utilisateurs.join(', ')} — mot de passe : ${MOT_DE_PASSE_DEMO}`);
+  } finally {
     await closePool();
   }
 }

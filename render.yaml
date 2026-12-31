@@ -1,0 +1,23 @@
+# Démo en ligne : application sur Render (gratuit), base PostgreSQL sur Neon (gratuit).
+# Render > New > Blueprint > ce dépôt, puis saisir DATABASE_URL (Neon) et SEED_PASSWORD (mot de passe du groupe).
+services:
+  - type: web
+    name: trustpharma
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    healthCheckPath: /api/sante
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: SEED_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DEMO_AUTO
+        value: "true"
+      - key: TRUST_PROXY
+        value: "2"

@@ -111,6 +111,16 @@ docker compose up -d --build
 L’API sert aussi l’interface sur le port 4000. Les migrations s’appliquent au démarrage. Placer un reverse proxy HTTPS
 devant et mettre `COOKIE_SECURE=true`.
 
+### Démo en ligne gratuite (Render + Neon)
+
+1. [Neon](https://neon.com) : créer un projet PostgreSQL 16 (région Francfort) et copier l’adresse de connexion **directe** (sans `-pooler`).
+2. [Render](https://render.com) : **New > Blueprint**, choisir ce dépôt (`render.yaml` est détecté), puis saisir `DATABASE_URL`
+   (adresse Neon) et `SEED_PASSWORD` (mot de passe des comptes de test, 10 caractères minimum, à ne pas écrire dans Git).
+3. Au premier démarrage, les tables et les données de démonstration se créent seules. Elles ne sont jamais rechargées ensuite.
+
+L’offre gratuite met l’application en veille après 15 minutes sans visite : la première page met alors environ une minute à s’ouvrir.
+N’y saisir aucune donnée réelle.
+
 ## Hypothèses à confirmer (section 11 du document)
 
 Voir `docs/plans/2026-11-25-trustpharma-mvp.md`. En résumé : prix de vente unique par produit, valorisation au coût

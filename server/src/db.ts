@@ -15,6 +15,8 @@ export function getPool(): pg.Pool {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) throw new Error('DATABASE_URL manquant');
     pool = new pg.Pool({ connectionString, max: 10 });
+    // Sans écouteur, la coupure d'une connexion inactive (base en veille) arrêterait l'API.
+    pool.on('error', (e) => console.error('Connexion PostgreSQL interrompue :', e.message));
   }
   return pool;
 }
